@@ -1,1 +1,78 @@
-# Practica2L-C-20240705
+# Practica 2 - SonarStep (NUCLEO-F446RE)
+
+Josue Hiraldo - Matricula 20240705 - Microcontroladores, ITLAVIRTUAL
+
+Sonar con HC-SR04 montado sobre un motor paso a paso 28BYJ-48. Teclado 4x4, LCD 16x2 por I2C,
+umbral por potenciometro (ADC), voltaje proporcional y tono de alarma (DAC), protocolo por UART.
+
+## Plataforma
+
+- Placa: NUCLEO-F446RE (STM32F446RE), aprobada por el profesor en lugar de la FRDM-MCXA156.
+- Reloj: HSI 16 MHz -> PLL -> 84 MHz. Tick de 1 ms con TIM6.
+- IDE: STM32CubeIDE + STM32CubeMX (HAL).
+
+## Mapa de pines
+
+| Funcion | Pin | Header | Periferico / modo |
+| --- | --- | --- | --- |
+| UART al PC | PA2 (TX), PA3 (RX) | D1, D0 | USART2, 115200 8N1, RX por interrupcion |
+| LCD I2C | PB9 (SDA), PB8 (SCL) | D14, D15 | I2C1, 400 kHz |
+| Teclado, filas | PB10, PA8, PA9, PC7 | D6, D7, D8, D9 | GPIO salida |
+| Teclado, columnas | PB0, PC1, PC0, PB6 | A3, A4, A5, D10 | GPIO entrada, pull-up |
+| Motor IN1..IN4 | PA10, PB3, PB5, PB4 | D2, D3, D4, D5 | GPIO salida, pasos por TIM7 |
+| HC-SR04 TRIG | PA7 | D11 | GPIO salida |
+| HC-SR04 ECHO | PA6 | D12 | TIM3 CH1, captura a 1 MHz (divisor 1k/2k) |
+| Potenciometro | PA0 | A0 | ADC1 canal 0 |
+| NTC 10k | PA1 | A1 | ADC1 canal 1 |
+| DAC (voltaje y tono) | PA4 | A2 | DAC1 canal 1 |
+| SW2 | PC13 | B1 de la placa | EXTI, flanco de bajada |
+| LED RGB | PB13, PB14, PB15 | CN10 | GPIO salida |
+
+(Se actualiza si el cableado cambia.)
+
+## Estructura del codigo
+
+```
+Practica2L/               proyecto de STM32CubeIDE
+  Practica2L.ioc          configuracion de CubeMX
+  Core/
+    Src/
+      main.c              generado por CubeMX + llamadas a la app
+      drivers/            tick, keypad, lcd, hcsr04, stepper, ntc, ...
+      app/                maquina de estados, comandos, protocolo
+    Inc/
+  Drivers/                HAL y CMSIS (generado)
+README.md
+.gitignore
+```
+
+Las interrupciones solo capturan datos o ponen banderas; el procesamiento va en el bucle principal.
+
+## Compilar y cargar
+
+1. En STM32CubeIDE: File > Open Projects from File System y elegir la carpeta `Practica2L` de este repositorio.
+2. Build (Ctrl+B) y Run/Debug con ST-LINK. Flags de compilacion: `-Wall -Wextra`.
+3. Consola serie del PC: 115200 8N1 (puerto ST-LINK Virtual COM).
+
+## Protocolo UART
+
+(Pendiente de completar en el Dia 1.)
+
+## Hardware: notas de seguridad
+
+- ECHO del HC-SR04 pasa por divisor 1k/2k antes de entrar al MCU (5 V -> 3,3 V).
+- Tierras en comun entre placa, sensor, motor y modulo LCD.
+- Corriente medida del motor: (pendiente).
+
+## Metricas y pruebas
+
+(Pendiente: datos en bruto en `docs/metricas/`.)
+
+## Estado
+
+- [ ] Dia 1: UART, teclado, LCD
+- [ ] Dia 2: HC-SR04 y temperatura
+- [ ] Dia 3: motor paso a paso
+- [ ] Dia 4: ADC y DAC
+- [ ] Dia 5: integracion y metricas
+- [ ] Dia 6: demo y entrega

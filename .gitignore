@@ -1,0 +1,23 @@
+# Compilacion
+Debug/
+Release/
+*.o
+*.d
+*.elf
+*.bin
+*.hex
+*.map
+*.su
+*.cyclo
+*.list
+
+# CubeIDE (local)
+.settings/
+.metadata/
+*.launch
+RemoteSystemsTempFiles/
+
+# Sistema
+.DS_Store
+Thumbs.db
+*.swp
