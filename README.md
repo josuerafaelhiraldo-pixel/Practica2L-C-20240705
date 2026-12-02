@@ -42,6 +42,7 @@ Practica2L/               proyecto de STM32CubeIDE
       app/                maquina de estados, comandos, protocolo
     Inc/
   Drivers/                HAL y CMSIS (generado)
+tests/                    pruebas en el PC (gcc): comandos, formato, distancia, teclado, LCD
 README.md
 .gitignore
 ```
@@ -56,7 +57,31 @@ Las interrupciones solo capturan datos o ponen banderas; el procesamiento va en 
 
 ## Protocolo UART
 
-(Pendiente de completar en el Dia 1.)
+USART2 (puerto serie virtual del ST-LINK), 115200 8N1. Cada comando es texto ASCII en mayusculas,
+con un solo espacio entre la palabra y el valor, terminado en Enter (se acepta CR LF, CR o LF).
+
+| Comando | Respuesta |
+| --- | --- |
+| `MODE MAN` / `MODE SCAN` / `MODE ALARM` | `OK` |
+| `GOTO <grados>` (0 a 180, admite un decimal: `GOTO 90.5`) | `OK` |
+| `MEAS` | `D,t_ms,ang,dist,temp` y luego `OK` |
+| `TEMP` | `T,temp,velocidad_m_s` y luego `OK` |
+| `STATUS` | `S,modo,ang,umbral_cm,temp` y luego `OK` |
+| `STOP` (paro de emergencia, igual que SW2: entra en FALLA) | `OK` |
+| `RESET` (sale de FALLA) | `OK` |
+
+Errores: `ERR 1` comando desconocido; `ERR 2` valor fuera de rango, falta el valor o sobran argumentos.
+En FALLA, `MODE` y `GOTO` responden `ERR 2` hasta hacer `RESET` (o pulsar `*` en el teclado).
+
+Telemetria: una linea CSV por medicion, `D,t_ms,ang_deg,dist_cm,temp_c`. Sin eco la distancia es `---`.
+
+```
+D,152340,90.0,123.4,25.5
+D,152540,95.0,---,25.5
+```
+
+Con `APP_DEBUG = 1` (`app_config.h`) el programa agrega lineas que empiezan con `#` (tecla pulsada,
+estado del LCD). Se pone en 0 antes de la entrega.
 
 ## Hardware: notas de seguridad
 
@@ -70,7 +95,7 @@ Las interrupciones solo capturan datos o ponen banderas; el procesamiento va en 
 
 ## Estado
 
-- [ ] Dia 1: UART, teclado, LCD
+- [ ] Dia 1: UART, teclado, LCD (codigo escrito y probado en el PC; falta probar en la placa)
 - [ ] Dia 2: HC-SR04 y temperatura
 - [ ] Dia 3: motor paso a paso
 - [ ] Dia 4: ADC y DAC
