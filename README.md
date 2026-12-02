@@ -87,15 +87,38 @@ estado del LCD). Se pone en 0 antes de la entrega.
 
 - ECHO del HC-SR04 pasa por divisor 1k/2k antes de entrar al MCU (5 V -> 3,3 V).
 - Tierras en comun entre placa, sensor, motor y modulo LCD.
+- Modulo LCD (backpack I2C): medido con VCC a 5 V, SDA y SCL en reposo quedan en 4,95 V (pull-ups del
+  backpack a VCC). Para no llevar 5 V a pines del MCU, el modulo se alimenta con 3V3 y el bus queda en
+  3,29 V (medido). El contraste es bajo pero legible (ajuste con el trimmer del backpack). Si el profesor
+  confirma otra solucion (convertidor de nivel y 5 V), se cambia y se anota aqui.
 - Corriente medida del motor: (pendiente).
+
+## Evidencias
+
+Todas en `docs/evidencias/`:
+
+| Archivo | Que muestra |
+| --- | --- |
+| `dia1_uart.png` | UART sin LCD conectado: `HOLA` -> `ERR 1`, `GOTO 200` -> `ERR 2`, `GOTO 90` -> `OK`, `STATUS` -> `S,MAN,90.0,50,20.0` |
+| `dia1_lcd_ready.png` | Consola serie: `# LCD READY 0x27` |
+| `dia1_lcd_pantalla.jpg` | LCD en marcha: `MAN ANG:000.0` y `D:---.-cm T:20.0` |
+| `dia1_teclado_16.png` | Las 16 teclas en orden (`1 2 3 A 4 5 6 B 7 8 9 C * 0 # D`), una linea por pulsacion |
+| `dia1_angulo_135.jpg` | Entrada `A`, `1`, `3`, `5`, `#`: la pantalla muestra `MAN ANG:135.0` |
 
 ## Metricas y pruebas
 
 (Pendiente: datos en bruto en `docs/metricas/`.)
 
+Pruebas de aceptacion en la placa:
+
+- [x] PA-2: `A`, `1`, `3`, `5`, `#` deja `MAN ANG:135.0` en la pantalla y `STATUS` responde `S,MAN,135.0,50,20.0`
+      (`docs/evidencias/dia1_angulo_135.jpg`).
+- [x] Teclas `A`, `B`, `C` cambian el modo a `MAN`, `SCN`, `ALM` en la fila de arriba.
+- [ ] PA-1: tiempo de arranque hasta la pantalla `MAN` (falta medirlo en la placa).
+
 ## Estado
 
-- [ ] Dia 1: UART, teclado, LCD (codigo escrito y probado en el PC; falta probar en la placa)
+- [x] Dia 1: UART, teclado, LCD (codigo probado en el PC y en la placa el 2 de diciembre; ver Evidencias)
 - [ ] Dia 2: HC-SR04 y temperatura
 - [ ] Dia 3: motor paso a paso
 - [ ] Dia 4: ADC y DAC
