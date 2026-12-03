@@ -13,6 +13,8 @@
 #include "ntc.h"
 #include "analog.h"
 #include "stepper.h"
+#include "pot.h"
+#include "dacout.h"
 #include "sw2.h"
 #include "rgb.h"
 
@@ -92,6 +94,22 @@ void     Rgb_Init(void) { fk_color = RGB_OFF; }
 void     Rgb_Set(RgbColor c) { fk_color = c; }
 bool     Ntc_IsFault(void) { return fk_ntcFault; }
 
+/* ---- potenciometro y DAC falsos ---- */
+static int32_t  fk_thr = 50;        /* umbral que da el potenciometro */
+static uint16_t fk_potRaw = 2048;
+static bool     fk_tone;
+static int      fk_toneOn, fk_toneOff;
+static int32_t  fk_dacDist = -999;
+void     Pot_Init(void) {}
+void     Pot_Service(uint32_t n) { (void)n; }
+int32_t  Pot_ThresholdCm(void) { return fk_thr; }
+uint16_t Pot_RawMean(void) { return fk_potRaw; }
+void     Dac_Init(void) {}
+void     Dac_SetDistanceTenths(int32_t d) { fk_dacDist = d; }
+void     Dac_ToneOn(void) { fk_tone = true; fk_toneOn++; }
+void     Dac_ToneOff(void) { fk_tone = false; fk_toneOff++; }
+bool     Dac_ToneIsOn(void) { return fk_tone; }
+
 static void step(void)
 {
     now_ms++; now_us = (long)now_ms * 1000;
@@ -130,7 +148,7 @@ static int debug_scenarios(void)
     CHECK(count_str(g, "# LCD FAILED") == 1);
     CHECK(count_str(g, "# LCD READY") == 0);
     CHECK(count_str(g, "# HC us=") >= 5 && count_str(g, "# HC us=") <= 7);
-    CHECK(strstr(g, "# HC us=0 ntc=2048\r\n") != NULL);
+    CHECK(strstr(g, "# HC us=0 ntc=2048 pot=2048 thr=50\r\n") != NULL);
 
     /* aparece el modulo: READY una sola vez */
     devAddr = 0x27;
@@ -154,7 +172,7 @@ static int debug_scenarios(void)
     fk_hr = HC_ECHO; fk_us = 1166; fk_raw = 1900;
     run(1100);
     g = take();
-    CHECK(strstr(g, "# HC us=1166 ntc=1900\r\n") != NULL);
+    CHECK(strstr(g, "# HC us=1166 ntc=1900 pot=2048 thr=50\r\n") != NULL);
 
     /* SW2: una linea de comentario y el sistema entra en FALLA */
     fk_sw2 = true; run(3);
@@ -198,7 +216,7 @@ int main(void)
 
     /* modos con teclas */
     press('B'); CHECK(disp_is("SCN ANG:135.0", "D:---.-cm T:20.0"));
-    press('C'); CHECK(disp_is("ALM ANG:135.0", "D:---.-cm T:20.0"));
+    press('C'); CHECK(disp_is("ALM ANG:135 <050", "D:---.-cm T:20.0"));
     press('A'); CHECK(disp_is("MAN ANG:135.0", "D:---.-cm T:20.0"));
     /* borrar con * y valor fuera de rango */
     press('9'); press('9'); press('*'); CHECK(disp_is("MAN ANG:135.0", "D:---.-cm T:20.0"));
@@ -334,7 +352,8 @@ int main(void)
     run(150); CHECK(fk_color == RGB_RED);                                       /* 20 cm < umbral de 50 cm */
     fk_hr = HC_ECHO; fk_us = 4660; run(150); CHECK(fk_color == RGB_GREEN);      /* ~80 cm: se apaga la alarma */
     fk_hr = HC_ECHO; fk_us = 2900; run(150); CHECK(fk_color == RGB_RED);        /* 49,8 cm: justo bajo el umbral */
-    fk_hr = HC_ECHO; fk_us = 2915; run(150); CHECK(fk_color == RGB_GREEN);      /* 50,05 cm: ya no */
+    fk_hr = HC_ECHO; fk_us = 2915; run(150); CHECK(fk_color == RGB_RED);        /* 50,05 cm: sigue sonando (histeresis de 1 cm) */
+    fk_hr = HC_ECHO; fk_us = 3000; run(150); CHECK(fk_color == RGB_GREEN);      /* 51,5 cm: ya se apaga */
     uart("MODE MAN\r\n"); take();
     fk_hr = HC_ECHO; fk_us = 1166; run(150); CHECK(fk_color == RGB_GREEN);      /* en MAN no hay alarma */
     {
@@ -346,6 +365,68 @@ int main(void)
     }
     uart("RESET\r\n"); take(); run(150);
     CHECK(fk_color == RGB_GREEN);
+
+    /* ---- Potenciometro y DAC: umbral, voltaje y tono ---- */
+    take();
+    uart("MODE MAN\r\n"); take();
+    fk_hr = HC_ECHO; fk_us = 1166; fk_temp = 200; run(150);
+    CHECK(fk_dacDist == 200);                                  /* 20,0 cm -> el DAC recibe 200 decimas (2,00 V) */
+    fk_hr = HC_ECHO; fk_us = 23000; run(150);
+    CHECK(fk_dacDist == 3949);                                 /* 394,9 cm: el DAC lo recorta a 3,0 V */
+    fk_hr = HC_NOECHO; run(150);
+    CHECK(fk_dacDist == -1);                                   /* sin eco: 0 V */
+    printf("el DAC recibe 200 decimas a 20,0 cm, 3949 a 394,9 cm y -1 sin eco\n");
+
+    fk_thr = 100; run(20);
+    uart("STATUS\r\n"); CHECK(strstr(take(), ",100,20.0\r\nOK\r\n") != NULL);   /* STATUS informa el umbral del potenciometro */
+
+    /* en MAN y SCAN no hay alarma aunque el objeto este cerca */
+    fk_toneOn = fk_toneOff = 0;
+    fk_hr = HC_ECHO; fk_us = 1166; run(150);
+    CHECK(!fk_tone && fk_toneOn == 0);
+    uart("MODE SCAN\r\n"); take(); fk_hr = HC_ECHO; fk_us = 1166; run(150);
+    CHECK(!fk_tone && fk_toneOn == 0);
+
+    /* ALARMA: a 20 cm con umbral de 100 cm suena una sola vez, y la pantalla muestra el umbral */
+    uart("MODE ALARM\r\n"); take();
+    fk_hr = HC_ECHO; fk_us = 1166; run(150);
+    CHECK(fk_tone && fk_toneOn == 1 && fk_color == RGB_RED);
+    CHECK(disp_is("ALM ANG:090 <100", "D: 20.0cm T:20.0"));
+    fk_hr = HC_ECHO; fk_us = 1170; run(150);                   /* otra medida bajo el umbral: no se repite la orden */
+    CHECK(fk_toneOn == 1);
+    printf("ALARMA a 20 cm con umbral 100: tono encendido una vez, LED rojo\n");
+
+    /* al alejarla se apaga, con 1 cm de histeresis */
+    fk_hr = HC_ECHO; fk_us = 5830; run(150);                   /* ~100,1 cm: todavia dentro de la histeresis */
+    CHECK(fk_tone);
+    fk_hr = HC_ECHO; fk_us = 5950; run(150);                   /* ~102,2 cm */
+    CHECK(!fk_tone && fk_toneOff == 1 && fk_color == RGB_GREEN);
+    printf("al alejarla a 102 cm el tono se apaga\n");
+
+    /* cambia el umbral con el potenciometro: ahora 102 cm si esta bajo el nuevo */
+    fk_thr = 150; run(150);
+    CHECK(fk_tone);
+    CHECK(disp_is("ALM ANG:090 <150", "D:102.2cm T:20.0"));
+
+    /* sin eco en ALARMA: no suena */
+    fk_hr = HC_NOECHO; run(150);
+    CHECK(!fk_tone);
+    CHECK(fk_color == RGB_YELLOW);
+    fk_hr = HC_ECHO; fk_us = 1166; run(150);
+    CHECK(fk_tone);
+
+    /* salir de ALARMA, entrar en FALLA o pulsar SW2 apagan el tono */
+    press('A'); run(20);
+    CHECK(!fk_tone);
+    press('C'); run(150); CHECK(fk_tone);
+    uart("STOP\r\n"); take(); run(20);
+    CHECK(!fk_tone);
+    uart("RESET\r\n"); take(); uart("MODE ALARM\r\n"); take(); fk_hr = HC_ECHO; fk_us = 1166; run(150);
+    CHECK(fk_tone);
+    fk_sw2 = true; run(3);
+    CHECK(!fk_tone);
+    uart("RESET\r\n"); take();
+    fk_thr = 50; fk_hr = HC_ECHO; fk_us = 1166; run(150);
 
     printf("violaciones del LCD simulado: %d  arranques dobles: %d\n", viol, doubleStart);
     CHECK(viol == 0); CHECK(doubleStart == 0);
