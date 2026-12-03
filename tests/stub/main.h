@@ -19,4 +19,20 @@
 #define KP_C4_GPIO_Port GPIOB
 #define HC_TRIG_Pin GPIO_PIN_7
 #define HC_TRIG_GPIO_Port GPIOA
+#define MOT_IN1_Pin GPIO_PIN_10
+#define MOT_IN1_GPIO_Port GPIOA
+#define MOT_IN2_Pin GPIO_PIN_3
+#define MOT_IN2_GPIO_Port GPIOB
+#define MOT_IN3_Pin GPIO_PIN_5
+#define MOT_IN3_GPIO_Port GPIOB
+#define MOT_IN4_Pin GPIO_PIN_4
+#define MOT_IN4_GPIO_Port GPIOB
+#define LED_R_Pin GPIO_PIN_13
+#define LED_R_GPIO_Port GPIOB
+#define LED_G_Pin GPIO_PIN_14
+#define LED_G_GPIO_Port GPIOB
+#define LED_B_Pin GPIO_PIN_15
+#define LED_B_GPIO_Port GPIOB
+#define B1_Pin GPIO_PIN_13
+#define B1_GPIO_Port GPIOC
 #endif
