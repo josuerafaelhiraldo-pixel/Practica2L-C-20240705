@@ -15,6 +15,8 @@
 #include "hcsr04.h"
 #include "ntc.h"
 #include "analog.h"
+#include "pot.h"
+#include "dacout.h"
 #include "stepper.h"
 #include "sw2.h"
 #include "rgb.h"
@@ -23,9 +25,10 @@
 
 /* ---- Estado del sistema ---- */
 static SonarMode s_mode;
-static int32_t   s_thrCm;           /* umbral de alarma */
+static int32_t   s_thrCm;           /* umbral de alarma, lo da el potenciometro */
 static int32_t   s_tempTenths;      /* temperatura */
 static int32_t   s_distTenths;      /* distancia; negativa = sin eco */
+static bool      s_alarmOn;         /* la alarma esta sonando (solo en modo ALARMA) */
 
 /* ---- Entrada de angulo por teclado (modo MAN) ---- */
 static char      s_entry[4];
@@ -277,6 +280,9 @@ static void serve_sensors(void)
     } else {
         /* sin medida nueva */
     }
+    if (hr != HC_NONE) {
+        Dac_SetDistanceTenths(s_distTenths);    /* voltaje proporcional a la distancia (DAC-01) */
+    }
 #if APP_DEBUG
     if (hr == HC_ECHO) {
         s_dbgUs = us;
@@ -312,6 +318,34 @@ static void put_dist(FmtOut *o, int32_t distTenths)
     Fmt_Str(o, tmp);
 }
 
+/* Alarma (solo en modo ALARMA): suena con una distancia valida por debajo del umbral y se apaga
+ * cuando sube ALARM_HYST_TENTHS por encima. Sin eco no se sabe a que distancia esta el objeto: no suena. */
+static void update_alarm(void)
+{
+    bool on = s_alarmOn;
+    int32_t thrTenths = s_thrCm * 10;
+
+    if ((s_mode != SONAR_ALARM) || (s_distTenths < 0)) {
+        on = false;
+    } else if (!s_alarmOn) {
+        on = (s_distTenths < thrTenths);
+    } else {
+        on = (s_distTenths < (thrTenths + ALARM_HYST_TENTHS));
+    }
+
+    if (on != s_alarmOn) {
+        s_alarmOn = on;
+        if (on) {
+            Dac_ToneOn();
+        } else {
+            Dac_ToneOff();
+        }
+#if APP_DEBUG
+        debug_line(on ? "# ALARM ON" : "# ALARM OFF", "");
+#endif
+    }
+}
+
 /* Color del LED: rojo parpadeando en FALLA, rojo fijo con la alarma activa, amarillo si algo
  * esta degradado (sin eco, NTC o LCD en falla) y verde si todo esta normal. */
 static RgbColor pick_color(uint32_t now)
@@ -319,13 +353,27 @@ static RgbColor pick_color(uint32_t now)
     if (s_mode == SONAR_FAIL) {
         return (((now / APP_BLINK_MS) & 1U) == 0U) ? RGB_RED : RGB_OFF;
     }
-    if ((s_mode == SONAR_ALARM) && (s_distTenths >= 0) && (s_distTenths < (s_thrCm * 10))) {
+    if (s_alarmOn) {
         return RGB_RED;
     }
     if ((s_distTenths < 0) || Ntc_IsFault() || (Lcd_GetState() == LCD_FAILED)) {
         return RGB_YELLOW;
     }
     return RGB_GREEN;
+}
+
+/* Entero de 0 a 999 con tres cifras: 5 -> "005". */
+static void put_int3(FmtOut *o, int32_t v)
+{
+    if (v < 0) {
+        v = 0;
+    }
+    if (v > 999) {
+        v = 999;
+    }
+    Fmt_Char(o, (char)('0' + (v / 100)));
+    Fmt_Char(o, (char)('0' + ((v / 10) % 10)));
+    Fmt_Char(o, (char)('0' + (v % 10)));
 }
 
 static void ui_refresh(uint32_t now)
@@ -346,8 +394,14 @@ static void ui_refresh(uint32_t now)
         Fmt_Str(&o, "MAN SET:");
         Fmt_Str(&o, s_entry);
         Fmt_Char(&o, '_');
+    } else if (s_mode == SONAR_ALARM) {
+        /* En ALARMA se ve el umbral que fija el potenciometro: "ALM ANG:090 <050" */
+        Fmt_Str(&o, "ALM ANG:");
+        put_int3(&o, (Stepper_AngleTenths() + 5) / 10);
+        Fmt_Str(&o, " <");
+        put_int3(&o, s_thrCm);
     } else {
-        Fmt_Str(&o, (s_mode == SONAR_MAN) ? "MAN" : ((s_mode == SONAR_SCAN) ? "SCN" : "ALM"));
+        Fmt_Str(&o, (s_mode == SONAR_MAN) ? "MAN" : "SCN");
         Fmt_Str(&o, " ANG:");
         Fmt_Tenths(&o, Stepper_AngleTenths(), 3U);
     }
@@ -384,6 +438,7 @@ void App_Init(void)
 
     s_mode = SONAR_MAN;
     s_thrCm = APP_THR_DEFAULT_CM;
+    s_alarmOn = false;
     s_tempTenths = APP_TEMP_DEFAULT_TENTHS;
     s_distTenths = -1;
     s_msgText = 0;
@@ -395,6 +450,8 @@ void App_Init(void)
     Keypad_Init();
     Lcd_Init();
     Analog_Init();          /* ADC1 + DMA: potenciometro y NTC */
+    Pot_Init();
+    Dac_Init();             /* DAC1 + TIM2 + DMA: voltaje y tono */
     Ntc_Init();
     Hcsr04_Init();          /* TIM3 en captura y TRIG en bajo */
     Stepper_Init();         /* TIM7: ritmo del motor; bobinas apagadas, posicion actual = 0 grados */
@@ -428,10 +485,13 @@ void App_Loop(void)
         Keypad_Service();
         Lcd_Service();
         Ntc_Service(now);
+        Pot_Service(now);
         Hcsr04_Service(now);
     }
 
+    s_thrCm = Pot_ThresholdCm();
     serve_sensors();
+    update_alarm();
 
     while (Keypad_GetKey(&k)) {
         handle_key(k, now);
@@ -469,6 +529,10 @@ void App_Loop(void)
         Fmt_U32(&o, s_dbgUs);
         Fmt_Str(&o, " ntc=");
         Fmt_U32(&o, Ntc_RawMean());
+        Fmt_Str(&o, " pot=");
+        Fmt_U32(&o, Pot_RawMean());
+        Fmt_Str(&o, " thr=");
+        Fmt_U32(&o, (uint32_t)s_thrCm);
         Fmt_Terminate(&o);
         debug_line(buf, "");
     }
