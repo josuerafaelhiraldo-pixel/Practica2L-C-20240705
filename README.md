@@ -80,8 +80,10 @@ D,152340,90.0,123.4,25.5
 D,152540,95.0,---,25.5
 ```
 
-Con `APP_DEBUG = 1` (`app_config.h`) el programa agrega lineas que empiezan con `#` (tecla pulsada,
-estado del LCD). Se pone en 0 antes de la entrega.
+Las lineas que empiezan con `#` son comentarios para una persona, no son parte del protocolo. Con
+`APP_DEBUG = 1` (`app_config.h`) el programa agrega tecla pulsada, estado del LCD y, cada segundo,
+`# HC us=<eco en us> ntc=<lectura cruda del ADC>` (`us=0` significa sin eco). Se pone en 0 antes de la entrega.
+Los avisos del NTC (`# WARN ...` y `# INFO ...`) salen siempre.
 
 ## Hardware: notas de seguridad
 
@@ -91,6 +93,12 @@ estado del LCD). Se pone en 0 antes de la entrega.
   backpack a VCC). Para no llevar 5 V a pines del MCU, el modulo se alimenta con 3V3 y el bus queda en
   3,29 V (medido). El contraste es bajo pero legible (ajuste con el trimmer del backpack). Si el profesor
   confirma otra solucion (convertidor de nivel y 5 V), se cambia y se anota aqui.
+- HC-SR04 alimentado a 5 V (CN6 pin 5). Distancia con compensacion por temperatura:
+  v = 331,3 + 0,606 T (m/s), d = t * v / 2.
+- NTC 10k en divisor con resistencia fija de 10k (3V3 - 10k - PA1 - NTC - GND), alimentado a 3V3 junto con la LCD.
+  Conversion con la ecuacion Beta (B = 3950, R0 = 10k a 25 C), promedio de 16 muestras cada 20 ms. Sin calibrar
+  contra un termometro de referencia. Si la lectura queda fuera de rango (cable suelto o corto) durante 10
+  evaluaciones seguidas se usa 20,0 C y se avisa por UART; al volver 10 lecturas buenas se avisa la recuperacion.
 - Corriente medida del motor: (pendiente).
 
 ## Evidencias
@@ -104,6 +112,11 @@ Todas en `docs/evidencias/`:
 | `dia1_lcd_pantalla.jpg` | LCD en marcha: `MAN ANG:000.0` y `D:---.-cm T:20.0` |
 | `dia1_teclado_16.png` | Las 16 teclas en orden (`1 2 3 A 4 5 6 B 7 8 9 C * 0 # D`), una linea por pulsacion |
 | `dia1_angulo_135.jpg` | Entrada `A`, `1`, `3`, `5`, `#`: la pantalla muestra `MAN ANG:135.0` |
+| `dia2_uart_meas_temp_status.png` | Objeto a 20 cm: `# HC us=1167..1169`, `MEAS` -> `D,...,20.4,30.5`, `TEMP` -> `T,30.5,349.8`, `STATUS` -> `S,MAN,0.0,50,30.6`, todos con `OK` |
+| `dia2_lcd_20cm.jpg` | LCD con objeto a 20 cm: `D: 20.4cm`, `T:30.5` |
+| `dia2_ntc_falla_recuperacion.png` | NTC sin alimentacion: `ntc` cae a 3-9, `# WARN NTC sin lectura valida: se usa 20.0 C`; al reconectar `# INFO NTC recuperado` |
+| `dia2_lcd_sin_eco.jpg` | LCD con ECHO desconectado: `D:---.-cm` |
+| `dia2_uart_sin_eco.png` | ECHO desconectado: `# HC us=0` (un eco espurio aislado de 4837 us por el cable flotante) |
 
 ## Metricas y pruebas
 
@@ -114,12 +127,15 @@ Pruebas de aceptacion en la placa:
 - [x] PA-2: `A`, `1`, `3`, `5`, `#` deja `MAN ANG:135.0` en la pantalla y `STATUS` responde `S,MAN,135.0,50,20.0`
       (`docs/evidencias/dia1_angulo_135.jpg`).
 - [x] Teclas `A`, `B`, `C` cambian el modo a `MAN`, `SCN`, `ALM` en la fila de arriba.
+- [x] Distancia (Dia 2): objeto a 20 cm medido con regla -> 20,4 cm en LCD y en `MEAS` (error de 0,4 cm).
+- [x] Sin eco: la LCD muestra `---.-` y `us=0` (`dia2_lcd_sin_eco.jpg`, `dia2_uart_sin_eco.png`).
+- [x] Falla del NTC: aviso por UART, la LCD usa 20,0 C; recuperacion al reconectar (`dia2_ntc_falla_recuperacion.png`).
 - [ ] PA-1: tiempo de arranque hasta la pantalla `MAN` (falta medirlo en la placa).
 
 ## Estado
 
 - [x] Dia 1: UART, teclado, LCD (codigo probado en el PC y en la placa el 2 de diciembre; ver Evidencias)
-- [ ] Dia 2: HC-SR04 y temperatura
+- [x] Dia 2: HC-SR04 y temperatura (probado en la placa el 2 de diciembre; ver Evidencias)
 - [ ] Dia 3: motor paso a paso
 - [ ] Dia 4: ADC y DAC
 - [ ] Dia 5: integracion y metricas
