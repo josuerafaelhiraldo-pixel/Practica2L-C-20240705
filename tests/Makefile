@@ -10,7 +10,7 @@ APP  = $(CORE)/Src/app/app.c $(CORE)/Src/app/sched.c $(PURE) \
        $(CORE)/Src/drivers/keypad.c $(CORE)/Src/drivers/lcd.c
 
 .PHONY: test clean
-test: test_pure test_keypad test_lcd test_hcsr04 test_ntc test_stepper test_stepper_inv test_sw2 test_rgb test_rgb_anodo test_pot test_dacout test_app test_app_dbg
+test: test_pure test_keypad test_lcd test_hcsr04 test_ntc test_stepper test_stepper_inv test_sw2 test_rgb test_rgb_anodo test_pot test_dacout test_app test_app_dbg test_scan test_scan_dbg
 	./test_pure
 	./test_keypad
 	./test_lcd
@@ -25,6 +25,8 @@ test: test_pure test_keypad test_lcd test_hcsr04 test_ntc test_stepper test_step
 	./test_dacout
 	./test_app
 	./test_app_dbg
+	./test_scan
+	./test_scan_dbg
 
 test_pure:   test_pure.c   $(PURE)
 	$(CC) $(CFLAGS) -o $@ $^
@@ -51,9 +53,13 @@ test_pot:    test_pot.c    $(CORE)/Src/drivers/pot.c
 test_dacout: test_dacout.c $(CORE)/Src/drivers/dacout.c
 	$(CC) $(CFLAGS) -o $@ $^
 test_app:    test_app.c sim_lcd.inc $(APP)
-	$(CC) $(CFLAGS) -DAPP_DEBUG=0 -o $@ test_app.c $(APP)
+	$(CC) $(CFLAGS) -DAPP_DEBUG=0 -DAPP_TELEMETRY_MAN=0 -o $@ test_app.c $(APP)
 test_app_dbg: test_app.c sim_lcd.inc $(APP)
-	$(CC) $(CFLAGS) -DAPP_DEBUG=1 -o $@ test_app.c $(APP)
+	$(CC) $(CFLAGS) -DAPP_DEBUG=1 -DAPP_TELEMETRY_MAN=0 -o $@ test_app.c $(APP)
+test_scan:   test_scan.c sim_lcd.inc $(APP)
+	$(CC) $(CFLAGS) -DAPP_DEBUG=0 -o $@ test_scan.c $(APP)
+test_scan_dbg: test_scan.c sim_lcd.inc $(APP)
+	$(CC) $(CFLAGS) -DAPP_DEBUG=1 -o $@ test_scan.c $(APP)
 
 clean:
-	rm -f test_pure test_keypad test_lcd test_hcsr04 test_ntc test_stepper test_stepper_inv test_sw2 test_rgb test_rgb_anodo test_pot test_dacout test_app test_app_dbg
+	rm -f test_pure test_keypad test_lcd test_hcsr04 test_ntc test_stepper test_stepper_inv test_sw2 test_rgb test_rgb_anodo test_pot test_dacout test_app test_app_dbg test_scan test_scan_dbg
