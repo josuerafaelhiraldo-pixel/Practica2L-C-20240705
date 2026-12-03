@@ -29,6 +29,21 @@ static int32_t   s_thrCm;           /* umbral de alarma, lo da el potenciometro 
 static int32_t   s_tempTenths;      /* temperatura */
 static int32_t   s_distTenths;      /* distancia; negativa = sin eco */
 static bool      s_alarmOn;         /* la alarma esta sonando (solo en modo ALARMA) */
+static uint8_t   s_offCount;        /* lecturas seguidas que piden apagar la alarma */
+static uint8_t   s_noEchoRun;       /* lecturas seguidas sin eco (solo cuentan en MAN y ALARMA) */
+
+/* ---- Barrido (modo SCAN): de 0 a 180 grados en pasos de 5, una medida por punto ---- */
+typedef enum {
+    SCAN_OFF = 0,
+    SCAN_HOME,          /* yendo a 0 grados para empezar */
+    SCAN_MOVE,          /* yendo al punto siguiente */
+    SCAN_SETTLE,        /* ya llego: se espera a que el eje quede quieto y la medida en curso termine */
+    SCAN_WAIT,          /* esperando la medida de este punto */
+    SCAN_RETURN         /* terminado el barrido: volviendo a 0 grados para repetirlo */
+} ScanState;
+static ScanState s_scan;
+static int32_t   s_scanAng;         /* angulo del punto actual, en decimas */
+static uint32_t  s_scanT;           /* fin de la espera de SCAN_SETTLE */
 
 /* ---- Entrada de angulo por teclado (modo MAN) ---- */
 static char      s_entry[4];
@@ -53,6 +68,7 @@ static uint32_t   s_dbgUs;          /* ultimo eco valido en us (0 = sin eco) */
 
 /* El texto del aviso del NTC dice 20.0 C: si el respaldo cambia, hay que cambiar el texto. */
 _Static_assert(APP_TEMP_DEFAULT_TENTHS == 200, "el aviso del NTC menciona 20.0 C");
+_Static_assert(APP_NOECHO_FAULT_COUNT == 5U, "el aviso de falla por falta de eco menciona 5 lecturas");
 
 /* ---------------- Acciones ---------------- */
 
@@ -62,12 +78,29 @@ static void entry_clear(void)
     s_entry[0] = '\0';
 }
 
+static void scan_start(void)
+{
+    s_scan = SCAN_HOME;
+    s_scanAng = 0;
+    Stepper_GoToTenths(0);
+}
+
 static void set_mode(SonarMode m)
 {
+    SonarMode old = s_mode;
+
     s_mode = m;
     entry_clear();
+    s_noEchoRun = 0U;
+    s_scan = SCAN_OFF;
     if (m == SONAR_FAIL) {
         Stepper_Stop();                 /* FALLA: motor detenido y bobinas apagadas */
+    } else if (m == SONAR_SCAN) {
+        scan_start();
+    } else if (old == SONAR_SCAN) {
+        Stepper_Stop();                 /* se sale del barrido: el eje se queda donde esta */
+    } else {
+        /* MAN <-> ALARMA: el motor sigue con lo que tenia */
     }
 }
 
@@ -175,8 +208,8 @@ static void run_command(const char *text, uint32_t now)
         if (s_mode == SONAR_FAIL) {
             reply(CMD_REPLY_ERR2);
         } else {
-            Stepper_GoToTenths(c.angleTenths);
             set_mode((s_mode == SONAR_SCAN) ? SONAR_MAN : s_mode);   /* GOTO durante un barrido lo cancela */
+            Stepper_GoToTenths(c.angleTenths);
             reply(CMD_REPLY_OK);
         }
         break;
@@ -255,11 +288,49 @@ static void warn_line(const char *text)
 
 /* Recoge lo que terminaron los sensores: la temperatura (con su aviso si falla el NTC) y la
  * distancia, calculada con la velocidad del sonido a esa temperatura. */
-static void serve_sensors(void)
+/* Escribe una linea D (D,t_ms,ang,dist,temp) si cabe en la cola de TX. Devuelve si la escribio. */
+static bool send_d_line(uint32_t now, int32_t angTenths)
+{
+    char     out[APP_LINE_OUT_MAX];
+    uint16_t n;
+
+    if (Console_TxFree() < APP_LINE_OUT_MAX) {
+        return false;
+    }
+    n = Cmd_FormatD(out, (uint16_t)sizeof(out), now, angTenths, s_distTenths, s_tempTenths);
+    if (n == 0U) {
+        return false;
+    }
+    return Console_WriteBytes((const uint8_t *)out, n);
+}
+
+/* Cuenta las lecturas seguidas sin eco. En MAN y ALARMA, APP_NOECHO_FAULT_COUNT seguidas llevan a
+ * FALLA. En el barrido no cuentan: los puntos que miran al vacio son datos normales (---). */
+static void check_no_echo(HcResult hr)
+{
+    if (hr == HC_ECHO) {
+        s_noEchoRun = 0U;
+    } else if ((hr == HC_NOECHO) && ((s_mode == SONAR_MAN) || (s_mode == SONAR_ALARM))) {
+        if (s_noEchoRun < 255U) {
+            s_noEchoRun++;
+        }
+        if (s_noEchoRun >= APP_NOECHO_FAULT_COUNT) {
+            set_mode(SONAR_FAIL);
+            warn_line("# FALLA 5 lecturas seguidas sin eco");
+        }
+    } else {
+        /* sin medida nueva, o sin eco fuera de MAN y ALARMA */
+    }
+}
+
+/* Devuelve verdadero si termino una medida nueva en esta vuelta. */
+static bool serve_sensors(uint32_t now)
 {
     uint32_t us = 0U;
     HcResult hr;
     NtcEvent ev;
+
+    (void)now;                          /* sin telemetria en MANUAL no se usa */
 
     s_tempTenths = Ntc_TempTenths();
 
@@ -282,6 +353,12 @@ static void serve_sensors(void)
     }
     if (hr != HC_NONE) {
         Dac_SetDistanceTenths(s_distTenths);    /* voltaje proporcional a la distancia (DAC-01) */
+#if APP_TELEMETRY_MAN
+        if (s_mode == SONAR_MAN) {
+            (void)send_d_line(now, Stepper_AngleTenths());      /* telemetria continua en MANUAL */
+        }
+#endif
+        check_no_echo(hr);
     }
 #if APP_DEBUG
     if (hr == HC_ECHO) {
@@ -292,6 +369,74 @@ static void serve_sensors(void)
         /* sin medida nueva */
     }
 #endif
+    return hr != HC_NONE;
+}
+
+/* ---------------- Barrido ---------------- */
+
+#if APP_DEBUG
+static void scan_note(const char *text, uint32_t now)
+{
+    char   buf[APP_LINE_OUT_MAX];
+    FmtOut o;
+
+    Fmt_Init(&o, buf, (uint16_t)(APP_LINE_OUT_MAX - 1U));
+    Fmt_Str(&o, text);
+    Fmt_U32(&o, now);
+    Fmt_Terminate(&o);
+    debug_line(buf, "");
+}
+#endif
+
+/* Un paso de la maquina del barrido por cada vuelta del bucle. 'fresh' es verdadero cuando termino
+ * una medida nueva en esta vuelta.
+ *
+ * La medida de cada punto tiene que empezar con el eje quieto. Una medida dura como mucho
+ * HC_TIMEOUT_MS y SCAN_SETTLE_MS es mayor: toda medida que termine despues de la espera ya
+ * empezo con el eje en el punto. Las que terminan durante la espera se descartan. */
+static void scan_service(uint32_t now, bool fresh)
+{
+    switch (s_scan) {
+    case SCAN_HOME:
+    case SCAN_RETURN:
+        if (Stepper_AtTarget()) {
+            s_scanAng = 0;
+            s_scanT = now + SCAN_SETTLE_MS;
+            s_scan = SCAN_SETTLE;
+#if APP_DEBUG
+            scan_note("# SWEEP START ms=", now);
+#endif
+        }
+        break;
+    case SCAN_MOVE:
+        if (Stepper_AtTarget()) {
+            s_scanT = now + SCAN_SETTLE_MS;
+            s_scan = SCAN_SETTLE;
+        }
+        break;
+    case SCAN_SETTLE:
+        if ((int32_t)(now - s_scanT) >= 0) {
+            s_scan = SCAN_WAIT;
+        }
+        break;
+    case SCAN_WAIT:
+        if (fresh && send_d_line(now, s_scanAng)) {
+            if (s_scanAng >= APP_ANG_MAX_TENTHS) {
+#if APP_DEBUG
+                scan_note("# SWEEP END ms=", now);
+#endif
+                Stepper_GoToTenths(0);
+                s_scan = SCAN_RETURN;
+            } else {
+                s_scanAng += SCAN_STEP_TENTHS;
+                Stepper_GoToTenths(s_scanAng);
+                s_scan = SCAN_MOVE;
+            }
+        }
+        break;
+    default:                            /* SCAN_OFF */
+        break;
+    }
 }
 
 /* ---------------- Pantalla ---------------- */
@@ -318,23 +463,36 @@ static void put_dist(FmtOut *o, int32_t distTenths)
     Fmt_Str(o, tmp);
 }
 
-/* Alarma (solo en modo ALARMA): suena con una distancia valida por debajo del umbral y se apaga
- * cuando sube ALARM_HYST_TENTHS por encima. Sin eco no se sabe a que distancia esta el objeto: no suena. */
-static void update_alarm(void)
+/* Alarma (solo en modo ALARMA). Suena en cuanto hay una distancia valida por debajo del umbral. Se
+ * apaga cuando ALARM_OFF_CONFIRM lecturas seguidas estan ALARM_HYST_TENTHS por encima del umbral o
+ * sin eco: una mano justo en el borde del umbral no hace tartamudear el tono. Salir del modo
+ * ALARMA lo apaga al instante. 'fresh' es verdadero si termino una medida nueva en esta vuelta. */
+static void update_alarm(bool fresh)
 {
-    bool on = s_alarmOn;
-    int32_t thrTenths = s_thrCm * 10;
+    bool    on = s_alarmOn;
+    int32_t limit = (s_thrCm * 10) + (s_alarmOn ? ALARM_HYST_TENTHS : 0);
+    bool    near = (s_distTenths >= 0) && (s_distTenths < limit);
 
-    if ((s_mode != SONAR_ALARM) || (s_distTenths < 0)) {
+    if (s_mode != SONAR_ALARM) {
         on = false;
+        s_offCount = 0U;
     } else if (!s_alarmOn) {
-        on = (s_distTenths < thrTenths);
+        on = near;
+        s_offCount = 0U;
+    } else if (near) {
+        s_offCount = 0U;
+    } else if (fresh) {
+        s_offCount++;
+        if (s_offCount >= ALARM_OFF_CONFIRM) {
+            on = false;
+        }
     } else {
-        on = (s_distTenths < (thrTenths + ALARM_HYST_TENTHS));
+        /* sin medida nueva: se sigue esperando */
     }
 
     if (on != s_alarmOn) {
         s_alarmOn = on;
+        s_offCount = 0U;
         if (on) {
             Dac_ToneOn();
         } else {
@@ -439,6 +597,11 @@ void App_Init(void)
     s_mode = SONAR_MAN;
     s_thrCm = APP_THR_DEFAULT_CM;
     s_alarmOn = false;
+    s_offCount = 0U;
+    s_noEchoRun = 0U;
+    s_scan = SCAN_OFF;
+    s_scanAng = 0;
+    s_scanT = 0U;
     s_tempTenths = APP_TEMP_DEFAULT_TENTHS;
     s_distTenths = -1;
     s_msgText = 0;
@@ -469,6 +632,7 @@ void App_Loop(void)
 {
     uint32_t now = Tick_Ms();
     char     k;
+    bool     fresh;
 
     Console_Service();
     Stepper_Service();
@@ -490,8 +654,9 @@ void App_Loop(void)
     }
 
     s_thrCm = Pot_ThresholdCm();
-    serve_sensors();
-    update_alarm();
+    fresh = serve_sensors(now);
+    scan_service(now, fresh);
+    update_alarm(fresh);
 
     while (Keypad_GetKey(&k)) {
         handle_key(k, now);
