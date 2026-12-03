@@ -74,9 +74,11 @@ int main(void)
     CHECK(mask() == 0U);                                    /* GPIO-03: bobinas apagadas */
     CHECK(Stepper_AngleTenths() == 0);
     CHECK(!Stepper_Busy());
+    CHECK(Stepper_AtTarget());
 
     /* ---- sin tick no hay paso ---- */
     Stepper_GoToTenths(900);
+    CHECK(!Stepper_AtTarget());                             /* el destino todavia no se alcanzo */
     for (int i = 0; i < 1000; i++) Stepper_Service();
     CHECK(Stepper_AngleTenths() == 0);
     CHECK(mask() == 0U);
@@ -107,6 +109,8 @@ int main(void)
         CHECK(steps == goal);
         printf("ida a 90 grados: %d pasos, angulo = %d decimas\n", steps, (int)Stepper_AngleTenths());
         CHECK(Stepper_AngleTenths() == 900);
+        CHECK(Stepper_AtTarget());                          /* llego: AtTarget aunque las bobinas sigan con corriente */
+        CHECK(Stepper_Busy());
     }
 
     /* ---- en reposo las bobinas se apagan despues de STEP_HOLD_TICKS ---- */

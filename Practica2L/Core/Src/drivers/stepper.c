@@ -141,3 +141,8 @@ bool Stepper_Busy(void)
 {
     return (s_pos != s_target) || s_energized;
 }
+
+bool Stepper_AtTarget(void)
+{
+    return s_pos == s_target;
+}

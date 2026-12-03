@@ -40,6 +40,9 @@ int32_t Stepper_AngleTenths(void);
 /* Verdadero mientras gira o tiene las bobinas puestas. */
 bool Stepper_Busy(void);
 
+/* Verdadero cuando el eje ya esta en el destino (aunque las bobinas sigan un instante con corriente). */
+bool Stepper_AtTarget(void);
+
 /* Conversiones puras, para probarlas en el PC. */
 int32_t Stepper_TenthsToSteps(int32_t angleTenths);
 int32_t Stepper_StepsToTenths(int32_t steps);
