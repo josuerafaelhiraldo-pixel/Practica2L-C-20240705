@@ -1,6 +1,6 @@
-/* app.c - Une los modulos de la aplicacion (maquina de modos, teclas, comandos y pantalla).
- * Los modulos se agregan por dias; los valores que aun no tienen sensor (distancia, temperatura,
- * umbral) son provisionales y estan marcados en app_config.h. */
+/* app.c - Une los modulos de la aplicacion (maquina de modos, teclas, comandos, sensores y pantalla).
+ * Los modulos se agregan por dias; el umbral de alarma sigue siendo provisional hasta tener el
+ * potenciometro (ver app_config.h). */
 #include "app.h"
 #include "app_config.h"
 #include "tick.h"
@@ -11,6 +11,10 @@
 #include "fmt.h"
 #include "keypad.h"
 #include "lcd.h"
+#include "sonic.h"
+#include "hcsr04.h"
+#include "ntc.h"
+#include "analog.h"
 
 #include <stdbool.h>
 
@@ -38,7 +42,12 @@ static uint32_t   s_rxFaults;       /* ultimo valor visto de Console_RxFaultCoun
 
 #if APP_DEBUG
 static LcdState   s_lcdSeen;
+static uint32_t   s_tDbg;           /* proximo informe de sensores por la UART */
+static uint32_t   s_dbgUs;          /* ultimo eco valido en us (0 = sin eco) */
 #endif
+
+/* El texto del aviso del NTC dice 20.0 C: si el respaldo cambia, hay que cambiar el texto. */
+_Static_assert(APP_TEMP_DEFAULT_TENTHS == 200, "el aviso del NTC menciona 20.0 C");
 
 /* ---------------- Acciones ---------------- */
 
@@ -224,6 +233,56 @@ static void serve_console(uint32_t now)
     }
 }
 
+/* ---------------- Sensores ---------------- */
+
+/* Avisos para quien lee la UART. Empiezan con '#': son comentarios, no parte del protocolo. Se
+ * escriben siempre (no dependen de APP_DEBUG) porque la falla del NTC debe avisarse. */
+static void warn_line(const char *text)
+{
+    if (Console_TxFree() >= APP_LINE_OUT_MAX) {
+        (void)Console_Write(text);
+        (void)Console_Write("\r\n");
+    }
+}
+
+/* Recoge lo que terminaron los sensores: la temperatura (con su aviso si falla el NTC) y la
+ * distancia, calculada con la velocidad del sonido a esa temperatura. */
+static void serve_sensors(void)
+{
+    uint32_t us = 0U;
+    HcResult hr;
+    NtcEvent ev;
+
+    s_tempTenths = Ntc_TempTenths();
+
+    ev = Ntc_PollEvent();
+    if (ev == NTC_EVT_FAULT) {
+        warn_line("# WARN NTC sin lectura valida: se usa 20.0 C");
+    } else if (ev == NTC_EVT_RECOVERED) {
+        warn_line("# INFO NTC recuperado");
+    } else {
+        /* sin cambios */
+    }
+
+    hr = Hcsr04_Poll(&us);
+    if (hr == HC_ECHO) {
+        s_distTenths = Sonic_DistTenths(us, s_tempTenths);
+    } else if (hr == HC_NOECHO) {
+        s_distTenths = -1;
+    } else {
+        /* sin medida nueva */
+    }
+#if APP_DEBUG
+    if (hr == HC_ECHO) {
+        s_dbgUs = us;
+    } else if (hr == HC_NOECHO) {
+        s_dbgUs = 0U;
+    } else {
+        /* sin medida nueva */
+    }
+#endif
+}
+
 /* ---------------- Pantalla ---------------- */
 
 /* Distancia en 5 caracteres, alineada a la derecha: "123.4", "  5.0" o "---.-". */
@@ -313,8 +372,13 @@ void App_Init(void)
     s_rxFaults = Console_RxFaultCount();
     Keypad_Init();
     Lcd_Init();
+    Analog_Init();          /* ADC1 + DMA: potenciometro y NTC */
+    Ntc_Init();
+    Hcsr04_Init();          /* TIM3 en captura y TRIG en bajo */
 #if APP_DEBUG
     s_lcdSeen = LCD_INIT;
+    s_tDbg = now;
+    s_dbgUs = 0U;
 #endif
     ui_refresh(now);
 }
@@ -330,7 +394,11 @@ void App_Loop(void)
     if (Sched_Due(&s_t1ms, APP_TICK_MS_PERIOD, now) != 0U) {
         Keypad_Service();
         Lcd_Service();
+        Ntc_Service(now);
+        Hcsr04_Service(now);
     }
+
+    serve_sensors();
 
     while (Keypad_GetKey(&k)) {
         handle_key(k, now);
@@ -343,15 +411,33 @@ void App_Loop(void)
     }
 
 #if APP_DEBUG
-    if (Lcd_GetState() != s_lcdSeen) {
-        s_lcdSeen = Lcd_GetState();
-        if (s_lcdSeen == LCD_READY) {
-            debug_line("# LCD READY", (Lcd_GetAddr() == LCD_ADDR_A) ? " 0x27" : " 0x3F");
-        } else if (s_lcdSeen == LCD_FAILED) {
-            debug_line("# LCD FAILED", "");
-        } else {
-            /* LCD_INIT: no se informa */
+    /* LCD_INIT no se informa ni se recuerda: con el LCD en falla, cada reintento pasa por INIT y
+     * volveria a avisar FAILED una vez por segundo. Asi FAILED sale una sola vez hasta que haya READY. */
+    {
+        LcdState st = Lcd_GetState();
+
+        if ((st != LCD_INIT) && (st != s_lcdSeen)) {
+            s_lcdSeen = st;
+            if (st == LCD_READY) {
+                debug_line("# LCD READY", (Lcd_GetAddr() == LCD_ADDR_A) ? " 0x27" : " 0x3F");
+            } else {
+                debug_line("# LCD FAILED", "");
+            }
         }
+    }
+
+    /* Una vez por segundo: ancho del ultimo eco y promedio crudo del NTC (para calibrar). */
+    if (Sched_Due(&s_tDbg, 1000U, now) != 0U) {
+        char   buf[APP_LINE_OUT_MAX];
+        FmtOut o;
+
+        Fmt_Init(&o, buf, (uint16_t)(APP_LINE_OUT_MAX - 1U));
+        Fmt_Str(&o, "# HC us=");
+        Fmt_U32(&o, s_dbgUs);
+        Fmt_Str(&o, " ntc=");
+        Fmt_U32(&o, Ntc_RawMean());
+        Fmt_Terminate(&o);
+        debug_line(buf, "");
     }
 #endif
 }

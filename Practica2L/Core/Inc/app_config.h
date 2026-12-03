@@ -46,6 +46,26 @@
 #define LCD_XFER_TIMEOUT_MS     20U     /* una transferencia no puede tardar mas que esto */
 #define LCD_RETRY_MS            1000U   /* con el LCD en falla, se reintenta cada 1 s */
 
+/* ---- HC-SR04 (distancia): TRIG por GPIO, ECHO por captura de TIM3 canal 1 a 1 MHz ---- */
+#define HC_PERIOD_MS            60U     /* entre disparos (la hoja de datos pide 60 ms o mas) */
+#define HC_TIMEOUT_MS           30U     /* sin flanco de bajada en este tiempo: sin eco */
+#define HC_TRIG_US              12U     /* ancho del pulso de disparo (minimo 10 us) */
+#define HC_TRIG_GUARD           5000U   /* vueltas maximas de la espera del pulso: menos de 1 ms aunque TIM3 no corra */
+#define HC_MIN_ECHO_US          100U    /* un eco mas corto no es un objeto real (menos de 2 cm) */
+#define HC_MAX_ECHO_US          24000U  /* un eco mas largo esta fuera de rango (mas de 4 m) */
+
+/* ---- Temperatura: NTC de 10 k en divisor con una resistencia fija de 10 k ----
+ * 3V3 - R fija - A1 - NTC - GND. Se mide la relacion, asi que no depende de la referencia del ADC. */
+#define NTC_R_FIXED_OHM         10000U
+#define NTC_R0_OHM              10000U  /* resistencia del NTC a 25 C */
+#define NTC_BETA                3950U   /* constante B tipica del NTC de 10 k (se ajusta al calibrar) */
+#define NTC_SAMPLE_MS           20U     /* una muestra del ADC cada 20 ms */
+#define NTC_WINDOW              16U     /* muestras del promedio (ventana de 320 ms) */
+#define NTC_RAW_MIN             100U    /* por debajo: NTC en corto (o mas de 130 C) */
+#define NTC_RAW_MAX             3800U   /* por encima: NTC desconectado (o menos de -23 C) */
+#define NTC_FAULT_SAMPLES       10U     /* evaluaciones seguidas malas (200 ms) para declarar falla */
+#define NTC_OK_SAMPLES          10U     /* evaluaciones seguidas buenas para declarar recuperado */
+
 /* ---- UART (UART-01): USART2, 115200 8N1 ---- */
 #define APP_LINE_MAX            32U     /* caracteres por linea, sin el terminador */
 #define APP_RX_BUF_SIZE         128U    /* potencia de 2 */
@@ -67,5 +87,10 @@ _Static_assert((APP_RX_BUF_SIZE & (APP_RX_BUF_SIZE - 1U)) == 0U, "APP_RX_BUF_SIZ
 _Static_assert((APP_TX_BUF_SIZE & (APP_TX_BUF_SIZE - 1U)) == 0U, "APP_TX_BUF_SIZE debe ser potencia de 2");
 _Static_assert((KP_QUEUE_SIZE & (KP_QUEUE_SIZE - 1U)) == 0U, "KP_QUEUE_SIZE debe ser potencia de 2");
 _Static_assert(KP_ROWS * KP_COLS <= 16U, "la matriz del teclado cabe en 16 bits");
+_Static_assert(HC_TIMEOUT_MS < HC_PERIOD_MS, "el eco debe terminar antes del siguiente disparo");
+_Static_assert((HC_MAX_ECHO_US / 1000U) < HC_TIMEOUT_MS, "un eco valido debe caber en el tiempo limite");
+_Static_assert(HC_MAX_ECHO_US < 65536U, "el contador de 16 bits de TIM3 debe poder medir el eco");
+_Static_assert(NTC_RAW_MIN < NTC_RAW_MAX, "ventana valida del NTC");
+_Static_assert(NTC_WINDOW >= 2U, "el promedio del NTC necesita al menos 2 muestras");
 
 #endif /* APP_CONFIG_H */
