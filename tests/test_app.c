@@ -12,6 +12,9 @@
 #include "hcsr04.h"
 #include "ntc.h"
 #include "analog.h"
+#include "stepper.h"
+#include "sw2.h"
+#include "rgb.h"
 
 GPIO_TypeDef sim_GPIOA, sim_GPIOB, sim_GPIOC;
 static int fails;
@@ -68,6 +71,26 @@ uint16_t Ntc_RawMean(void) { return fk_raw; }
 void     Hcsr04_Init(void) {}
 void     Hcsr04_Service(uint32_t n) { (void)n; }
 HcResult Hcsr04_Poll(uint32_t *us) { HcResult r = fk_hr; if (r == HC_ECHO) *us = fk_us; fk_hr = HC_NONE; return r; }
+
+/* ---- motor, SW2 y LED falsos ---- */
+static int32_t fk_ang;              /* angulo "real" del eje */
+static bool    fk_follow = true;    /* el eje llega al destino al instante */
+static int32_t fk_goto = -1;        /* ultimo destino pedido */
+static int     fk_stops;            /* cuantas veces se pidio parar */
+static bool    fk_sw2;              /* SW2 pulsado: se avisa una vez */
+static RgbColor fk_color = RGB_OFF;
+static bool    fk_ntcFault;
+void     Stepper_Init(void) { fk_ang = 0; fk_goto = -1; fk_stops = 0; }
+void     Stepper_Service(void) {}
+void     Stepper_GoToTenths(int32_t a) { fk_goto = a; if (fk_follow) fk_ang = a; }
+void     Stepper_Stop(void) { fk_stops++; }
+int32_t  Stepper_AngleTenths(void) { return fk_ang; }
+bool     Stepper_Busy(void) { return false; }
+void     Sw2_Init(void) {}
+bool     Sw2_Poll(uint32_t n) { (void)n; bool r = fk_sw2; fk_sw2 = false; return r; }
+void     Rgb_Init(void) { fk_color = RGB_OFF; }
+void     Rgb_Set(RgbColor c) { fk_color = c; }
+bool     Ntc_IsFault(void) { return fk_ntcFault; }
 
 static void step(void)
 {
@@ -132,6 +155,11 @@ static int debug_scenarios(void)
     run(1100);
     g = take();
     CHECK(strstr(g, "# HC us=1166 ntc=1900\r\n") != NULL);
+
+    /* SW2: una linea de comentario y el sistema entra en FALLA */
+    fk_sw2 = true; run(3);
+    g = take();
+    CHECK(strstr(g, "# SW2\r\n") != NULL);
 
     /* el aviso de falla del NTC sale aunque sea depuracion: ver ALERTAS en la prueba normal */
     fk_evt = NTC_EVT_FAULT; run(5);
@@ -253,6 +281,71 @@ int main(void)
     uart("TEMP\r\n");   CHECK(!strcmp(take(), "T,23.5,345.5\r\nOK\r\n"));
     run(150);
     CHECK(disp_is("MAN ANG:045.0", "D: 20.0cm T:23.5"));                  /* la distancia ya medida no se recalcula */
+
+    /* ---- Motor: los comandos y el teclado llegan al motor; la pantalla muestra el angulo real ---- */
+    take();
+    fk_follow = true;
+    uart("GOTO 45\r\n");   take();
+    CHECK(fk_goto == 450);
+    uart("GOTO 90.5\r\n"); take();
+    CHECK(fk_goto == 905);
+    press('A'); press('1'); press('3'); press('5'); press('#');
+    CHECK(fk_goto == 1350);
+    printf("A 1 3 5 # -> el motor recibe %d decimas\n", (int)fk_goto);
+    press('2'); press('0'); press('0'); press('#');
+    CHECK(fk_goto == 1350);                                    /* fuera de rango: el motor no recibe nada */
+    run(1300);                                                 /* el aviso VALOR 0 A 180 se va solo */
+
+    fk_follow = false; fk_ang = 300;                           /* el eje todavia va por los 30 grados */
+    uart("GOTO 90\r\n"); take();
+    CHECK(fk_goto == 900);
+    run(150);
+    CHECK(disp_is("MAN ANG:030.0", "D: 20.0cm T:23.5"));      /* la pantalla muestra donde esta, no donde va */
+    uart("STATUS\r\n"); CHECK(!strcmp(take(), "S,MAN,30.0,50,23.5\r\nOK\r\n"));
+    uart("MEAS\r\n");   CHECK(strstr(take(), ",30.0,20.0,23.5\r\nOK\r\n") != NULL);
+    fk_ang = 900; run(150);
+    CHECK(disp_is("MAN ANG:090.0", "D: 20.0cm T:23.5"));
+    fk_follow = true;
+
+    /* ---- STOP y SW2 detienen el motor y entran en FALLA ---- */
+    fk_stops = 0;
+    uart("STOP\r\n"); CHECK(!strcmp(take(), "OK\r\n"));
+    CHECK(fk_stops == 1);
+    run(150); CHECK(disp_is("FALLA  * = RESET", "D: 20.0cm T:23.5"));
+    press('*'); run(150); CHECK(disp_is("MAN ANG:090.0", "D: 20.0cm T:23.5"));
+    fk_stops = 0;
+    fk_sw2 = true; run(2);                                     /* en la propia vuelta siguiente */
+    CHECK(fk_stops == 1);
+    run(150); CHECK(disp_is("FALLA  * = RESET", "D: 20.0cm T:23.5"));
+    uart("STATUS\r\n"); CHECK(!strcmp(take(), "S,FAIL,90.0,50,23.5\r\nOK\r\n"));
+    uart("RESET\r\n"); CHECK(!strcmp(take(), "OK\r\n"));
+    run(150); CHECK(disp_is("MAN ANG:090.0", "D: 20.0cm T:23.5"));
+    printf("SW2 -> motor detenido (%d), FALLA, y RESET la deja en MAN\n", fk_stops);
+
+    /* ---- LED RGB: verde normal, amarillo degradado, rojo en alarma y parpadeo rojo en FALLA ---- */
+    fk_hr = HC_ECHO; fk_us = 1166; fk_temp = 200; fk_ntcFault = false;
+    uart("MODE MAN\r\n"); take();
+    run(150); CHECK(fk_color == RGB_GREEN);
+    fk_hr = HC_NOECHO; run(150); CHECK(fk_color == RGB_YELLOW);                 /* sin eco */
+    fk_hr = HC_ECHO; fk_us = 1166; run(150); CHECK(fk_color == RGB_GREEN);
+    fk_ntcFault = true; run(150); CHECK(fk_color == RGB_YELLOW);                /* NTC en falla */
+    fk_ntcFault = false; run(150); CHECK(fk_color == RGB_GREEN);
+    uart("MODE ALARM\r\n"); take();
+    run(150); CHECK(fk_color == RGB_RED);                                       /* 20 cm < umbral de 50 cm */
+    fk_hr = HC_ECHO; fk_us = 4660; run(150); CHECK(fk_color == RGB_GREEN);      /* ~80 cm: se apaga la alarma */
+    fk_hr = HC_ECHO; fk_us = 2900; run(150); CHECK(fk_color == RGB_RED);        /* 49,8 cm: justo bajo el umbral */
+    fk_hr = HC_ECHO; fk_us = 2915; run(150); CHECK(fk_color == RGB_GREEN);      /* 50,05 cm: ya no */
+    uart("MODE MAN\r\n"); take();
+    fk_hr = HC_ECHO; fk_us = 1166; run(150); CHECK(fk_color == RGB_GREEN);      /* en MAN no hay alarma */
+    {
+        int red = 0, off = 0;
+        uart("STOP\r\n"); take(); run(150);
+        for (int i = 0; i < 2000; i++) { run(1); if (i % 50 == 0) { if (fk_color == RGB_RED) red++; else if (fk_color == RGB_OFF) off++; else CHECK(0); } }
+        printf("FALLA: LED rojo %d veces y apagado %d veces en 2 s (parpadeo)\n", red, off);
+        CHECK(red > 10 && off > 10);
+    }
+    uart("RESET\r\n"); take(); run(150);
+    CHECK(fk_color == RGB_GREEN);
 
     printf("violaciones del LCD simulado: %d  arranques dobles: %d\n", viol, doubleStart);
     CHECK(viol == 0); CHECK(doubleStart == 0);

@@ -10,12 +10,17 @@ APP  = $(CORE)/Src/app/app.c $(CORE)/Src/app/sched.c $(PURE) \
        $(CORE)/Src/drivers/keypad.c $(CORE)/Src/drivers/lcd.c
 
 .PHONY: test clean
-test: test_pure test_keypad test_lcd test_hcsr04 test_ntc test_app test_app_dbg
+test: test_pure test_keypad test_lcd test_hcsr04 test_ntc test_stepper test_stepper_inv test_sw2 test_rgb test_rgb_anodo test_app test_app_dbg
 	./test_pure
 	./test_keypad
 	./test_lcd
 	./test_hcsr04
 	./test_ntc
+	./test_stepper
+	./test_stepper_inv
+	./test_sw2
+	./test_rgb
+	./test_rgb_anodo
 	./test_app
 	./test_app_dbg
 
@@ -29,10 +34,20 @@ test_hcsr04: test_hcsr04.c $(CORE)/Src/drivers/hcsr04.c
 	$(CC) $(CFLAGS) -o $@ $^
 test_ntc:    test_ntc.c    $(CORE)/Src/drivers/ntc.c
 	$(CC) $(CFLAGS) -o $@ $^ -lm
+test_stepper: test_stepper.c $(CORE)/Src/drivers/stepper.c
+	$(CC) $(CFLAGS) -o $@ $^
+test_stepper_inv: test_stepper.c $(CORE)/Src/drivers/stepper.c
+	$(CC) $(CFLAGS) -DSTEP_DIR_INVERT=1 -o $@ $^
+test_sw2:    test_sw2.c    $(CORE)/Src/drivers/sw2.c
+	$(CC) $(CFLAGS) -o $@ $^
+test_rgb:    test_rgb.c    $(CORE)/Src/drivers/rgb.c
+	$(CC) $(CFLAGS) -o $@ $^
+test_rgb_anodo: test_rgb.c $(CORE)/Src/drivers/rgb.c
+	$(CC) $(CFLAGS) -DRGB_COMMON_ANODE=1 -o $@ $^
 test_app:    test_app.c sim_lcd.inc $(APP)
 	$(CC) $(CFLAGS) -DAPP_DEBUG=0 -o $@ test_app.c $(APP)
 test_app_dbg: test_app.c sim_lcd.inc $(APP)
 	$(CC) $(CFLAGS) -DAPP_DEBUG=1 -o $@ test_app.c $(APP)
 
 clean:
-	rm -f test_pure test_keypad test_lcd test_hcsr04 test_ntc test_app test_app_dbg
+	rm -f test_pure test_keypad test_lcd test_hcsr04 test_ntc test_stepper test_stepper_inv test_sw2 test_rgb test_rgb_anodo test_app test_app_dbg
