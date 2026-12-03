@@ -13,9 +13,9 @@
 /* ---- Angulo: se guarda en decimas de grado (0 a 1800) ---- */
 #define APP_ANG_MAX_TENTHS      1800
 
-/* ---- Valores provisionales hasta tener los modulos reales ---- */
-#define APP_THR_DEFAULT_CM      50      /* umbral de alarma (luego lo da el potenciometro) */
-#define APP_TEMP_DEFAULT_TENTHS 200     /* 20,0 C (luego lo da el NTC) */
+/* ---- Valores de respaldo ---- */
+#define APP_THR_DEFAULT_CM      50      /* umbral de alarma mientras el potenciometro no tiene una medida completa */
+#define APP_TEMP_DEFAULT_TENTHS 200     /* 20,0 C cuando el NTC falla */
 
 /* ---- Teclado 4x4 (GPIO-01) ----
  * Se mira una fila por llamada de 1 ms: un barrido completo dura 4 ms. Una tecla se acepta
@@ -75,6 +75,28 @@
 #define STEP_DIR_INVERT         0       /* 1 si al subir el angulo el eje gira hacia el lado contrario */
 #endif
 
+/* ---- Potenciometro (ADC-01): fija el umbral de alarma de 5 a 200 cm ----
+ * Promedio de POT_WINDOW muestras (el reto pide 8 o mas), una cada POT_SAMPLE_MS. El umbral solo cambia
+ * si el promedio se movio al menos POT_DEADBAND cuentas desde el ultimo cambio (12 de 4095 son
+ * 0,6 cm): asi el ruido del ADC no hace saltar el numero. Los extremos del recorrido siempre cuentan. */
+#define POT_SAMPLE_MS           10U
+#define POT_WINDOW              16U
+#define POT_DEADBAND            12U
+#define THR_MIN_CM              5
+#define THR_MAX_CM              200
+
+/* ---- DAC1 canal 1 (DAC-01): PA4, disparado por TIM2 con DMA circular ----
+ * El DMA reparte una tabla de 2 muestras en cada disparo de TIM2 (sin interrupcion de por medio).
+ * Voltaje: las dos muestras valen lo mismo y TIM2 dispara a 1 kHz. Tono: las muestras son
+ * alto y bajo, y TIM2 dispara a 2 x frecuencia. Voltaje de salida = 10 mV por cada cm, 3,0 V a 300 cm. */
+#define DAC_VREF_MV             3300U   /* referencia del DAC: el 3V3 de la placa */
+#define DAC_MAX_MV              3000U   /* salida a 300 cm; mas lejos se mantiene en 3,0 V */
+#define DAC_FULL_CODE           4095U
+#define DAC_TIM_HZ              1000000UL   /* TIM2 cuenta a 1 MHz (PSC = 83) */
+#define DAC_VOLT_ARR            999U    /* voltaje: una muestra por milisegundo */
+#define ALARM_TONE_HZ           2000U   /* tono de la alarma */
+#define ALARM_HYST_TENTHS       10      /* la alarma se apaga 1 cm por encima del umbral (evita el chisporroteo) */
+
 /* ---- SW2 (boton B1 de la placa, PC13) y LED RGB externo ---- */
 #define SW2_DEBOUNCE_MS         50U     /* los flancos que llegan dentro de este plazo no cuentan otra vez */
 #ifndef RGB_COMMON_ANODE
@@ -107,6 +129,11 @@ _Static_assert(HC_TIMEOUT_MS < HC_PERIOD_MS, "el eco debe terminar antes del sig
 _Static_assert((HC_MAX_ECHO_US / 1000U) < HC_TIMEOUT_MS, "un eco valido debe caber en el tiempo limite");
 _Static_assert(HC_MAX_ECHO_US < 65536U, "el contador de 16 bits de TIM3 debe poder medir el eco");
 _Static_assert(NTC_RAW_MIN < NTC_RAW_MAX, "ventana valida del NTC");
+_Static_assert(THR_MIN_CM < THR_MAX_CM, "rango del umbral");
+_Static_assert(POT_WINDOW >= 8U, "ADC-01: el potenciometro se promedia con 8 muestras o mas");
+_Static_assert(DAC_MAX_MV <= DAC_VREF_MV, "el DAC no puede dar mas que su referencia");
+_Static_assert((DAC_TIM_HZ / (2UL * ALARM_TONE_HZ)) >= 2UL, "TIM2 no llega a ese tono");
+_Static_assert((DAC_TIM_HZ / (2UL * ALARM_TONE_HZ)) <= 65536UL, "el tono cabe en el contador de TIM2");
 _Static_assert(STEP_PER_REV >= 360U, "pasos por vuelta");
 _Static_assert((STEP_PER_REV * 360U) < 1000000U, "las cuentas de angulo caben en 32 bits");
 _Static_assert(STEP_HOLD_TICKS >= 1U, "las bobinas se apagan despues de al menos un tick quieto");
