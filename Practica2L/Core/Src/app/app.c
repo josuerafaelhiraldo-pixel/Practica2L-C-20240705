@@ -1,4 +1,4 @@
-/* app.c - Une los modulos de la aplicacion (maquina de modos, teclas, comandos, sensores y pantalla).
+/* app.c - Une los modulos de la aplicacion (maquina de modos, teclas, comandos, sensores, motor y pantalla).
  * Los modulos se agregan por dias; el umbral de alarma sigue siendo provisional hasta tener el
  * potenciometro (ver app_config.h). */
 #include "app.h"
@@ -15,12 +15,14 @@
 #include "hcsr04.h"
 #include "ntc.h"
 #include "analog.h"
+#include "stepper.h"
+#include "sw2.h"
+#include "rgb.h"
 
 #include <stdbool.h>
 
 /* ---- Estado del sistema ---- */
 static SonarMode s_mode;
-static int32_t   s_angleTenths;     /* angulo pedido (luego, el del motor) */
 static int32_t   s_thrCm;           /* umbral de alarma */
 static int32_t   s_tempTenths;      /* temperatura */
 static int32_t   s_distTenths;      /* distancia; negativa = sin eco */
@@ -61,6 +63,9 @@ static void set_mode(SonarMode m)
 {
     s_mode = m;
     entry_clear();
+    if (m == SONAR_FAIL) {
+        Stepper_Stop();                 /* FALLA: motor detenido y bobinas apagadas */
+    }
 }
 
 static void show_msg(const char *text, uint32_t now)
@@ -81,7 +86,7 @@ static void entry_confirm(uint32_t now)
         v = (v * 10) + (int32_t)(s_entry[i] - '0');
     }
     if ((v * 10) <= APP_ANG_MAX_TENTHS) {
-        s_angleTenths = v * 10;
+        Stepper_GoToTenths(v * 10);
     } else {
         show_msg("VALOR 0 A 180", now);
     }
@@ -167,13 +172,13 @@ static void run_command(const char *text, uint32_t now)
         if (s_mode == SONAR_FAIL) {
             reply(CMD_REPLY_ERR2);
         } else {
-            s_angleTenths = c.angleTenths;
+            Stepper_GoToTenths(c.angleTenths);
             set_mode((s_mode == SONAR_SCAN) ? SONAR_MAN : s_mode);   /* GOTO durante un barrido lo cancela */
             reply(CMD_REPLY_OK);
         }
         break;
     case CMD_MEAS:
-        n = Cmd_FormatD(out, (uint16_t)sizeof(out), now, s_angleTenths, s_distTenths, s_tempTenths);
+        n = Cmd_FormatD(out, (uint16_t)sizeof(out), now, Stepper_AngleTenths(), s_distTenths, s_tempTenths);
         (void)Console_WriteBytes((const uint8_t *)out, n);
         reply(CMD_REPLY_OK);
         break;
@@ -183,7 +188,7 @@ static void run_command(const char *text, uint32_t now)
         reply(CMD_REPLY_OK);
         break;
     case CMD_STATUS:
-        n = Cmd_FormatStatus(out, (uint16_t)sizeof(out), s_mode, s_angleTenths, s_thrCm, s_tempTenths);
+        n = Cmd_FormatStatus(out, (uint16_t)sizeof(out), s_mode, Stepper_AngleTenths(), s_thrCm, s_tempTenths);
         (void)Console_WriteBytes((const uint8_t *)out, n);
         reply(CMD_REPLY_OK);
         break;
@@ -307,6 +312,22 @@ static void put_dist(FmtOut *o, int32_t distTenths)
     Fmt_Str(o, tmp);
 }
 
+/* Color del LED: rojo parpadeando en FALLA, rojo fijo con la alarma activa, amarillo si algo
+ * esta degradado (sin eco, NTC o LCD en falla) y verde si todo esta normal. */
+static RgbColor pick_color(uint32_t now)
+{
+    if (s_mode == SONAR_FAIL) {
+        return (((now / APP_BLINK_MS) & 1U) == 0U) ? RGB_RED : RGB_OFF;
+    }
+    if ((s_mode == SONAR_ALARM) && (s_distTenths >= 0) && (s_distTenths < (s_thrCm * 10))) {
+        return RGB_RED;
+    }
+    if ((s_distTenths < 0) || Ntc_IsFault() || (Lcd_GetState() == LCD_FAILED)) {
+        return RGB_YELLOW;
+    }
+    return RGB_GREEN;
+}
+
 static void ui_refresh(uint32_t now)
 {
     char   line0[LCD_COLS + 1U];
@@ -328,7 +349,7 @@ static void ui_refresh(uint32_t now)
     } else {
         Fmt_Str(&o, (s_mode == SONAR_MAN) ? "MAN" : ((s_mode == SONAR_SCAN) ? "SCN" : "ALM"));
         Fmt_Str(&o, " ANG:");
-        Fmt_Tenths(&o, s_angleTenths, 3U);
+        Fmt_Tenths(&o, Stepper_AngleTenths(), 3U);
     }
     Fmt_Terminate(&o);
     Lcd_SetLine(0U, line0);
@@ -345,6 +366,8 @@ static void ui_refresh(uint32_t now)
     }
     Fmt_Terminate(&o);
     Lcd_SetLine(1U, line1);
+
+    Rgb_Set(pick_color(now));
 }
 
 /* ---------------- Inicio y bucle ---------------- */
@@ -360,7 +383,6 @@ void App_Init(void)
     s_tUi = now;
 
     s_mode = SONAR_MAN;
-    s_angleTenths = APP_ANG_DEFAULT_TENTHS;
     s_thrCm = APP_THR_DEFAULT_CM;
     s_tempTenths = APP_TEMP_DEFAULT_TENTHS;
     s_distTenths = -1;
@@ -375,6 +397,9 @@ void App_Init(void)
     Analog_Init();          /* ADC1 + DMA: potenciometro y NTC */
     Ntc_Init();
     Hcsr04_Init();          /* TIM3 en captura y TRIG en bajo */
+    Stepper_Init();         /* TIM7: ritmo del motor; bobinas apagadas, posicion actual = 0 grados */
+    Sw2_Init();
+    Rgb_Init();
 #if APP_DEBUG
     s_lcdSeen = LCD_INIT;
     s_tDbg = now;
@@ -389,6 +414,14 @@ void App_Loop(void)
     char     k;
 
     Console_Service();
+    Stepper_Service();
+
+    if (Sw2_Poll(now)) {
+#if APP_DEBUG
+        debug_line("# SW2", "");
+#endif
+        set_mode(SONAR_FAIL);           /* paro de emergencia: motor detenido y estado FALLA */
+    }
 
     /* Tarea de 1 ms: una fila del teclado y, como maximo, una transferencia del LCD. */
     if (Sched_Due(&s_t1ms, APP_TICK_MS_PERIOD, now) != 0U) {
