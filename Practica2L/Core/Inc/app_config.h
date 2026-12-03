@@ -12,7 +12,6 @@
 
 /* ---- Angulo: se guarda en decimas de grado (0 a 1800) ---- */
 #define APP_ANG_MAX_TENTHS      1800
-#define APP_ANG_DEFAULT_TENTHS  0
 
 /* ---- Valores provisionales hasta tener los modulos reales ---- */
 #define APP_THR_DEFAULT_CM      50      /* umbral de alarma (luego lo da el potenciometro) */
@@ -66,6 +65,23 @@
 #define NTC_FAULT_SAMPLES       10U     /* evaluaciones seguidas malas (200 ms) para declarar falla */
 #define NTC_OK_SAMPLES          10U     /* evaluaciones seguidas buenas para declarar recuperado */
 
+/* ---- Motor paso a paso 28BYJ-48 con ULN2003 (GPIO-03, TMR-02) ----
+ * Paso completo con dos bobinas energizadas a la vez. TIM7 marca el ritmo (PSC = 83, ARR = 2499:
+ * un tick cada 2,5 ms = 400 pasos por segundo); su interrupcion solo cuenta, main da los pasos. */
+#define STEP_PER_REV            2038U   /* pasos por vuelta del eje de salida: 32 x 63,684 (no 2048 exactos) */
+#define STEP_HOLD_TICKS         4U      /* ticks quieto con las bobinas puestas antes de apagarlas (10 ms) */
+#define STEP_MAX_BACKLOG        2U      /* ticks atrasados que se aceptan; los demas se descartan */
+#ifndef STEP_DIR_INVERT
+#define STEP_DIR_INVERT         0       /* 1 si al subir el angulo el eje gira hacia el lado contrario */
+#endif
+
+/* ---- SW2 (boton B1 de la placa, PC13) y LED RGB externo ---- */
+#define SW2_DEBOUNCE_MS         50U     /* los flancos que llegan dentro de este plazo no cuentan otra vez */
+#ifndef RGB_COMMON_ANODE
+#define RGB_COMMON_ANODE        0       /* 1 si el LED RGB es de anodo comun (se enciende con nivel bajo) */
+#endif
+#define APP_BLINK_MS            500U    /* parpadeo del LED rojo en FALLA */
+
 /* ---- UART (UART-01): USART2, 115200 8N1 ---- */
 #define APP_LINE_MAX            32U     /* caracteres por linea, sin el terminador */
 #define APP_RX_BUF_SIZE         128U    /* potencia de 2 */
@@ -91,6 +107,10 @@ _Static_assert(HC_TIMEOUT_MS < HC_PERIOD_MS, "el eco debe terminar antes del sig
 _Static_assert((HC_MAX_ECHO_US / 1000U) < HC_TIMEOUT_MS, "un eco valido debe caber en el tiempo limite");
 _Static_assert(HC_MAX_ECHO_US < 65536U, "el contador de 16 bits de TIM3 debe poder medir el eco");
 _Static_assert(NTC_RAW_MIN < NTC_RAW_MAX, "ventana valida del NTC");
+_Static_assert(STEP_PER_REV >= 360U, "pasos por vuelta");
+_Static_assert((STEP_PER_REV * 360U) < 1000000U, "las cuentas de angulo caben en 32 bits");
+_Static_assert(STEP_HOLD_TICKS >= 1U, "las bobinas se apagan despues de al menos un tick quieto");
+_Static_assert(STEP_MAX_BACKLOG >= 1U, "al menos un tick pendiente");
 _Static_assert(NTC_WINDOW >= 2U, "el promedio del NTC necesita al menos 2 muestras");
 
 #endif /* APP_CONFIG_H */
