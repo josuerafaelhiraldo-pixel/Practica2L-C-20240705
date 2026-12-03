@@ -88,6 +88,7 @@ void     Stepper_GoToTenths(int32_t a) { fk_goto = a; if (fk_follow) fk_ang = a;
 void     Stepper_Stop(void) { fk_stops++; }
 int32_t  Stepper_AngleTenths(void) { return fk_ang; }
 bool     Stepper_Busy(void) { return false; }
+bool     Stepper_AtTarget(void) { return true; }
 void     Sw2_Init(void) {}
 bool     Sw2_Poll(uint32_t n) { (void)n; bool r = fk_sw2; fk_sw2 = false; return r; }
 void     Rgb_Init(void) { fk_color = RGB_OFF; }
@@ -117,6 +118,8 @@ static void step(void)
     App_Loop();
 }
 static void run(int ms) { for (int i = 0; i < ms; i++) step(); }
+/* n medidas seguidas, una cada 10 ms (la alarma cuenta medidas, no tiempo) */
+static void hcn(HcResult r, uint32_t us, int n) { for (int i = 0; i < n; i++) { fk_hr = r; fk_us = us; run(10); } run(120); }
 static void press(char key)
 {
     const char *map = "123A456B789C*0#D"; const char *p = strchr(map, key);
@@ -215,9 +218,10 @@ int main(void)
     CHECK(disp_is("MAN ANG:135.0", "D:---.-cm T:20.0"));
 
     /* modos con teclas */
-    press('B'); CHECK(disp_is("SCN ANG:135.0", "D:---.-cm T:20.0"));
-    press('C'); CHECK(disp_is("ALM ANG:135 <050", "D:---.-cm T:20.0"));
-    press('A'); CHECK(disp_is("MAN ANG:135.0", "D:---.-cm T:20.0"));
+    press('B'); CHECK(disp_is("SCN ANG:000.0", "D:---.-cm T:20.0"));      /* el barrido empieza yendo a 0 grados */
+    press('C'); CHECK(disp_is("ALM ANG:000 <050", "D:---.-cm T:20.0"));
+    press('A'); CHECK(disp_is("MAN ANG:000.0", "D:---.-cm T:20.0"));
+    press('1'); press('3'); press('5'); press('#'); CHECK(disp_is("MAN ANG:135.0", "D:---.-cm T:20.0"));
     /* borrar con * y valor fuera de rango */
     press('9'); press('9'); press('*'); CHECK(disp_is("MAN ANG:135.0", "D:---.-cm T:20.0"));
     press('9'); press('9'); press('9'); press('#');
@@ -236,8 +240,8 @@ int main(void)
                             CHECK(!strncmp(g, "D,", 2) && strstr(g, ",135.0,---,20.0\r\nOK\r\n") != NULL); (void)exp; printf("MEAS -> %s", g); }
     uart("TEMP\r\n");     CHECK(!strcmp(take(), "T,20.0,343.4\r\nOK\r\n"));
     uart("STATUS\r\n");   CHECK(!strcmp(take(), "S,MAN,135.0,50,20.0\r\nOK\r\n"));
-    uart("MODE SCAN\r\n"); CHECK(!strcmp(take(), "OK\r\n")); run(150); CHECK(disp_is("SCN ANG:135.0", "D:---.-cm T:20.0"));
-    uart("STATUS\r\n");   CHECK(!strcmp(take(), "S,SCAN,135.0,50,20.0\r\nOK\r\n"));
+    uart("MODE SCAN\r\n"); CHECK(!strcmp(take(), "OK\r\n")); run(150); CHECK(disp_is("SCN ANG:000.0", "D:---.-cm T:20.0"));
+    uart("STATUS\r\n");   CHECK(!strcmp(take(), "S,SCAN,0.0,50,20.0\r\nOK\r\n"));
     uart("GOTO 45\r\n");  CHECK(!strcmp(take(), "OK\r\n")); run(150); CHECK(disp_is("MAN ANG:045.0", "D:---.-cm T:20.0"));
     uart("MODE ALARM\r\n"); CHECK(!strcmp(take(), "OK\r\n"));
     uart("GOTO 200\r\n"); CHECK(!strcmp(take(), "ERR 2\r\n"));
@@ -350,10 +354,11 @@ int main(void)
     fk_ntcFault = false; run(150); CHECK(fk_color == RGB_GREEN);
     uart("MODE ALARM\r\n"); take();
     run(150); CHECK(fk_color == RGB_RED);                                       /* 20 cm < umbral de 50 cm */
-    fk_hr = HC_ECHO; fk_us = 4660; run(150); CHECK(fk_color == RGB_GREEN);      /* ~80 cm: se apaga la alarma */
-    fk_hr = HC_ECHO; fk_us = 2900; run(150); CHECK(fk_color == RGB_RED);        /* 49,8 cm: justo bajo el umbral */
-    fk_hr = HC_ECHO; fk_us = 2915; run(150); CHECK(fk_color == RGB_RED);        /* 50,05 cm: sigue sonando (histeresis de 1 cm) */
-    fk_hr = HC_ECHO; fk_us = 3000; run(150); CHECK(fk_color == RGB_GREEN);      /* 51,5 cm: ya se apaga */
+    hcn(HC_ECHO, 4660, ALARM_OFF_CONFIRM); CHECK(fk_color == RGB_GREEN);        /* ~80 cm: se apaga la alarma tras 3 medidas */
+    hcn(HC_ECHO, 2900, 1); CHECK(fk_color == RGB_RED);                          /* 49,8 cm: justo bajo el umbral */
+    hcn(HC_ECHO, 2915, 5); CHECK(fk_color == RGB_RED);                          /* 50,05 cm: sigue sonando (histeresis de 1 cm) */
+    hcn(HC_ECHO, 3000, ALARM_OFF_CONFIRM - 1); CHECK(fk_color == RGB_RED);      /* 51,5 cm: dos medidas no bastan */
+    hcn(HC_ECHO, 3000, 1); CHECK(fk_color == RGB_GREEN);                        /* a la tercera se apaga */
     uart("MODE MAN\r\n"); take();
     fk_hr = HC_ECHO; fk_us = 1166; run(150); CHECK(fk_color == RGB_GREEN);      /* en MAN no hay alarma */
     {
@@ -391,26 +396,27 @@ int main(void)
     uart("MODE ALARM\r\n"); take();
     fk_hr = HC_ECHO; fk_us = 1166; run(150);
     CHECK(fk_tone && fk_toneOn == 1 && fk_color == RGB_RED);
-    CHECK(disp_is("ALM ANG:090 <100", "D: 20.0cm T:20.0"));
+    CHECK(disp_is("ALM ANG:000 <100", "D: 20.0cm T:20.0"));
     fk_hr = HC_ECHO; fk_us = 1170; run(150);                   /* otra medida bajo el umbral: no se repite la orden */
     CHECK(fk_toneOn == 1);
     printf("ALARMA a 20 cm con umbral 100: tono encendido una vez, LED rojo\n");
 
     /* al alejarla se apaga, con 1 cm de histeresis */
-    fk_hr = HC_ECHO; fk_us = 5830; run(150);                   /* ~100,1 cm: todavia dentro de la histeresis */
+    hcn(HC_ECHO, 5830, 6); run(150);                           /* ~100,1 cm: todavia dentro de la histeresis */
     CHECK(fk_tone);
-    fk_hr = HC_ECHO; fk_us = 5950; run(150);                   /* ~102,2 cm */
+    hcn(HC_ECHO, 5950, ALARM_OFF_CONFIRM);                     /* ~102,2 cm, tres medidas seguidas */
     CHECK(!fk_tone && fk_toneOff == 1 && fk_color == RGB_GREEN);
     printf("al alejarla a 102 cm el tono se apaga\n");
 
     /* cambia el umbral con el potenciometro: ahora 102 cm si esta bajo el nuevo */
     fk_thr = 150; run(150);
     CHECK(fk_tone);
-    CHECK(disp_is("ALM ANG:090 <150", "D:102.2cm T:20.0"));
+    CHECK(disp_is("ALM ANG:000 <150", "D:102.2cm T:20.0"));
 
     /* sin eco en ALARMA: no suena */
-    fk_hr = HC_NOECHO; run(150);
-    CHECK(!fk_tone);
+    hcn(HC_NOECHO, 0, 1); CHECK(fk_tone);                      /* un solo corte de eco no apaga el tono */
+    hcn(HC_NOECHO, 0, 1); CHECK(fk_tone);
+    hcn(HC_NOECHO, 0, 1); CHECK(!fk_tone);                     /* a la tercera sin eco se apaga */
     CHECK(fk_color == RGB_YELLOW);
     fk_hr = HC_ECHO; fk_us = 1166; run(150);
     CHECK(fk_tone);
