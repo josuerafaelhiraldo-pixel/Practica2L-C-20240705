@@ -51,10 +51,14 @@ void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, LD2_Pin|HC_TRIG_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, LD2_Pin|HC_TRIG_Pin|MOT_IN1_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(KP_R1_GPIO_Port, KP_R1_Pin, GPIO_PIN_SET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, LED_R_Pin|LED_G_Pin|LED_B_Pin|MOT_IN2_Pin
+                          |MOT_IN4_Pin|MOT_IN3_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(KP_R4_GPIO_Port, KP_R4_Pin, GPIO_PIN_SET);
@@ -74,8 +78,10 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : LD2_Pin HC_TRIG_Pin KP_R2_Pin KP_R3_Pin */
-  GPIO_InitStruct.Pin = LD2_Pin|HC_TRIG_Pin|KP_R2_Pin|KP_R3_Pin;
+  /*Configure GPIO pins : LD2_Pin HC_TRIG_Pin KP_R2_Pin KP_R3_Pin
+                           MOT_IN1_Pin */
+  GPIO_InitStruct.Pin = LD2_Pin|HC_TRIG_Pin|KP_R2_Pin|KP_R3_Pin
+                          |MOT_IN1_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
@@ -87,12 +93,14 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : KP_R1_Pin */
-  GPIO_InitStruct.Pin = KP_R1_Pin;
+  /*Configure GPIO pins : KP_R1_Pin LED_R_Pin LED_G_Pin LED_B_Pin
+                           MOT_IN2_Pin MOT_IN4_Pin MOT_IN3_Pin */
+  GPIO_InitStruct.Pin = KP_R1_Pin|LED_R_Pin|LED_G_Pin|LED_B_Pin
+                          |MOT_IN2_Pin|MOT_IN4_Pin|MOT_IN3_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(KP_R1_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /*Configure GPIO pin : KP_R4_Pin */
   GPIO_InitStruct.Pin = KP_R4_Pin;
@@ -100,6 +108,10 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(KP_R4_GPIO_Port, &GPIO_InitStruct);
+
+  /* EXTI interrupt init*/
+  HAL_NVIC_SetPriority(EXTI15_10_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
 
 }
 
