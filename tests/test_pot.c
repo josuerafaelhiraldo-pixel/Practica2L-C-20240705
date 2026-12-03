@@ -7,6 +7,14 @@
 #include "app_config.h"
 
 static int fails;
+/* valor ideal con la calibracion: recta entre (LO, MIN) y (HI, MAX), recortada */
+static double IDEAL(int r)
+{
+    double x = (double)r;
+    if (x <= POT_RAW_LO) return THR_MIN_CM;
+    if (x >= POT_RAW_HI) return THR_MAX_CM;
+    return THR_MIN_CM + (x - POT_RAW_LO) * (THR_MAX_CM - THR_MIN_CM) / (double)(POT_RAW_HI - POT_RAW_LO);
+}
 #define CHECK(c) do { if (!(c)) { printf("FALLA l.%d: %s\n", __LINE__, #c); fails++; } } while (0)
 
 static uint16_t fk_raw;
@@ -24,7 +32,15 @@ int main(void)
     /* ---- conversion pura ---- */
     printf("0 -> %d cm, 2048 -> %d cm, 4095 -> %d cm\n", (int)Pot_RawToCm(0), (int)Pot_RawToCm(2048), (int)Pot_RawToCm(4095));
     CHECK(Pot_RawToCm(0) == THR_MIN_CM);
+    CHECK(Pot_RawToCm(POT_RAW_LO) == THR_MIN_CM);
+    CHECK(Pot_RawToCm(POT_RAW_LO + 1U) >= THR_MIN_CM);
+    CHECK(Pot_RawToCm(POT_RAW_HI) == THR_MAX_CM);
+    CHECK(Pot_RawToCm(POT_RAW_HI - 1U) <= THR_MAX_CM);
     CHECK(Pot_RawToCm(4095) == THR_MAX_CM);
+    /* lo que mide el montaje real: abajo ~6, arriba ~3910 (con ruido hasta 3899..3919) */
+    CHECK(Pot_RawToCm(8) == THR_MIN_CM);
+    CHECK(Pot_RawToCm(3899) == THR_MAX_CM);
+    CHECK(Pot_RawToCm(3919) == THR_MAX_CM);
     CHECK(Pot_RawToCm(9999) == THR_MAX_CM);                     /* se recorta */
     {
         int32_t prev = -1;
@@ -34,7 +50,7 @@ int main(void)
             CHECK(c >= prev);                                   /* nunca baja al subir el voltaje */
             prev = c;
             /* error contra el valor ideal: medio cm como mucho */
-            double ideal = THR_MIN_CM + (double)r * (THR_MAX_CM - THR_MIN_CM) / 4095.0;
+            double ideal = IDEAL(r);
             CHECK((double)c - ideal <= 0.5001 && ideal - (double)c <= 0.5001);
         }
     }
@@ -99,6 +115,9 @@ int main(void)
     fk_raw = 4090;                                              /* casi en el tope: el extremo siempre cuenta */
     run(POT_WINDOW * POT_SAMPLE_MS + 20);
     CHECK(Pot_ThresholdCm() == THR_MAX_CM);
+    fk_raw = 3910;                                              /* tope real del montaje: da 200 cm */
+    run(POT_WINDOW * POT_SAMPLE_MS + 20);
+    CHECK(Pot_ThresholdCm() == THR_MAX_CM);
     fk_raw = 6;
     run(POT_WINDOW * POT_SAMPLE_MS + 20);
     CHECK(Pot_ThresholdCm() == THR_MIN_CM);
@@ -111,14 +130,14 @@ int main(void)
             fk_raw = (uint16_t)r;
             run(POT_WINDOW * POT_SAMPLE_MS + 20);
             int32_t c = Pot_ThresholdCm();
-            double ideal = THR_MIN_CM + (double)r * (THR_MAX_CM - THR_MIN_CM) / 4095.0;
+            double ideal = IDEAL(r);
             int err = (int)((double)c > ideal ? (double)c - ideal + 0.999 : ideal - (double)c + 0.999);
             if (err > worst) worst = err;
             CHECK(c >= prev);
             prev = c;
         }
         printf("barrido completo: error maximo del umbral < %d cm\n", worst);
-        CHECK(worst <= 1);
+        CHECK(worst <= 2);                               /* zona muerta 0,6 cm + redondeo 0,5 cm */
     }
 
     /* ---- vuelta del contador de ms ---- */
