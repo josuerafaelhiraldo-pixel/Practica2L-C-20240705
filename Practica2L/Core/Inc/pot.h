@@ -18,7 +18,8 @@ int32_t Pot_ThresholdCm(void);
 /* Promedio crudo de 12 bits, para depurar. */
 uint16_t Pot_RawMean(void);
 
-/* Conversion pura: 0 -> THR_MIN_CM, 4095 -> THR_MAX_CM, lineal y redondeada. */
+/* Conversion pura: de POT_RAW_LO hacia abajo -> THR_MIN_CM, de POT_RAW_HI hacia arriba -> THR_MAX_CM,
+ * lineal y redondeada entre los dos. */
 int32_t Pot_RawToCm(uint16_t raw);
 
 #endif /* POT_H */

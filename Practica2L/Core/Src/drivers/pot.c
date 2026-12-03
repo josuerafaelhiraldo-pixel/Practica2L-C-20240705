@@ -36,18 +36,22 @@ void Pot_Init(void)
 int32_t Pot_RawToCm(uint16_t raw)
 {
     int32_t span = THR_MAX_CM - THR_MIN_CM;
+    int32_t run = (int32_t)POT_RAW_HI - (int32_t)POT_RAW_LO;
 
-    if (raw > 4095U) {
-        raw = 4095U;
+    if (raw <= POT_RAW_LO) {
+        return THR_MIN_CM;
     }
-    return THR_MIN_CM + ((((int32_t)raw * span) + 2047) / 4095);
+    if (raw >= POT_RAW_HI) {
+        return THR_MAX_CM;
+    }
+    return THR_MIN_CM + ((((int32_t)raw - (int32_t)POT_RAW_LO) * span + (run / 2)) / run);
 }
 
 static void update_threshold(void)
 {
     uint16_t m = s_mean;
     int32_t  d = (int32_t)m - (int32_t)s_markRaw;
-    bool     extreme = (m <= POT_DEADBAND) || (m >= (4095U - POT_DEADBAND));
+    bool     extreme = (m <= POT_RAW_LO) || (m >= POT_RAW_HI);
 
     if (d < 0) {
         d = -d;

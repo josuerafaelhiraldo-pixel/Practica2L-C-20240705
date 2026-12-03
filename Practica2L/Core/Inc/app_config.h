@@ -84,6 +84,11 @@
 #define POT_DEADBAND            12U
 #define THR_MIN_CM              5
 #define THR_MAX_CM              200
+/* Calibracion de los extremos: el cursor de un potenciometro barato no llega a 0 ni a 4095. Con el
+ * montaje real se midio ~6 abajo y ~3910 arriba; estos limites quedan un poco por dentro para que
+ * los extremos del giro den siempre 5 y 200 cm. Entre los dos el recorrido es lineal. */
+#define POT_RAW_LO              24U
+#define POT_RAW_HI              3870U
 
 /* ---- DAC1 canal 1 (DAC-01): PA4, disparado por TIM2 con DMA circular ----
  * El DMA reparte una tabla de 2 muestras en cada disparo de TIM2 (sin interrupcion de por medio).
@@ -130,6 +135,8 @@ _Static_assert((HC_MAX_ECHO_US / 1000U) < HC_TIMEOUT_MS, "un eco valido debe cab
 _Static_assert(HC_MAX_ECHO_US < 65536U, "el contador de 16 bits de TIM3 debe poder medir el eco");
 _Static_assert(NTC_RAW_MIN < NTC_RAW_MAX, "ventana valida del NTC");
 _Static_assert(THR_MIN_CM < THR_MAX_CM, "rango del umbral");
+_Static_assert(POT_RAW_LO + (2U * POT_DEADBAND) < POT_RAW_HI, "calibracion del potenciometro");
+_Static_assert(POT_RAW_HI <= 4095U, "calibracion del potenciometro");
 _Static_assert(POT_WINDOW >= 8U, "ADC-01: el potenciometro se promedia con 8 muestras o mas");
 _Static_assert(DAC_MAX_MV <= DAC_VREF_MV, "el DAC no puede dar mas que su referencia");
 _Static_assert((DAC_TIM_HZ / (2UL * ALARM_TONE_HZ)) >= 2UL, "TIM2 no llega a ese tono");
