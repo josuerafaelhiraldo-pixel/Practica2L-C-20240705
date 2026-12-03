@@ -39,6 +39,14 @@ typedef struct { TIM_TypeDef *Instance; uint32_t Channel; } TIM_HandleTypeDef;
 #define TIM_FLAG_CC1                     2U
 #define TIM_FLAG_UPDATE                  1U
 HAL_StatusTypeDef HAL_TIM_Base_Start_IT(TIM_HandleTypeDef *h);
+HAL_StatusTypeDef HAL_TIM_Base_Start(TIM_HandleTypeDef *h);
+void sim_tim_arr(uint32_t arr);
+#define __HAL_TIM_SET_AUTORELOAD(h, a)  sim_tim_arr(a)
+/* ---- DAC1 con DMA ---- */
+typedef struct { int dummy; } DAC_HandleTypeDef;
+#define DAC_CHANNEL_1    0U
+#define DAC_ALIGN_12B_R  0U
+HAL_StatusTypeDef HAL_DAC_Start_DMA(DAC_HandleTypeDef *h, uint32_t ch, uint32_t *p, uint32_t len, uint32_t align);
 uint32_t sim_tim_counter(void);                 /* cada lectura avanza 1 us de CPU simulado */
 void     sim_tim_polarity(uint32_t p);
 #define __HAL_TIM_GET_COUNTER(h)                  sim_tim_counter()
