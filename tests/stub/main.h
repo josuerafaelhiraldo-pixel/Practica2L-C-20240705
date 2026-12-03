@@ -17,4 +17,6 @@
 #define KP_C3_GPIO_Port GPIOC
 #define KP_C4_Pin GPIO_PIN_6
 #define KP_C4_GPIO_Port GPIOB
+#define HC_TRIG_Pin GPIO_PIN_7
+#define HC_TRIG_GPIO_Port GPIOA
 #endif

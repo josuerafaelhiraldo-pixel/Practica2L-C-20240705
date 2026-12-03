@@ -9,6 +9,9 @@
 #include "tick.h"
 #include "i2c.h"
 #include "main.h"
+#include "hcsr04.h"
+#include "ntc.h"
+#include "analog.h"
 
 GPIO_TypeDef sim_GPIOA, sim_GPIOB, sim_GPIOC;
 static int fails;
@@ -50,6 +53,22 @@ uint16_t Console_TxFree(void) { return 512; }
 uint32_t Console_RxFaultCount(void) { return 0; }
 void Console_GetStats(ConsoleStats *o) { (void)o; }
 
+/* ---- sensores falsos: la prueba decide que "miden" ---- */
+static HcResult fk_hr = HC_NONE;
+static uint32_t fk_us;
+static int32_t  fk_temp = 200;
+static NtcEvent fk_evt = NTC_EVT_NONE;
+static uint16_t fk_raw = 2048;
+void     Analog_Init(void) {}
+void     Ntc_Init(void) {}
+void     Ntc_Service(uint32_t n) { (void)n; }
+int32_t  Ntc_TempTenths(void) { return fk_temp; }
+NtcEvent Ntc_PollEvent(void) { NtcEvent e = fk_evt; fk_evt = NTC_EVT_NONE; return e; }
+uint16_t Ntc_RawMean(void) { return fk_raw; }
+void     Hcsr04_Init(void) {}
+void     Hcsr04_Service(uint32_t n) { (void)n; }
+HcResult Hcsr04_Poll(uint32_t *us) { HcResult r = fk_hr; if (r == HC_ECHO) *us = fk_us; fk_hr = HC_NONE; return r; }
+
 static void step(void)
 {
     now_ms++; now_us = (long)now_ms * 1000;
@@ -65,8 +84,70 @@ static void press(char key)
 static void uart(const char *s) { for (; *s; s++) rxq[rxh++] = (uint8_t)*s; run(20); }
 static const char *take(void) { static char t[8192]; strcpy(t, txbuf); ntx = 0; txbuf[0] = 0; return t; }
 
+#if APP_DEBUG
+/* Con APP_DEBUG = 1 el programa agrega lineas '#'. Se prueba aparte: las pruebas normales
+ * comparan la salida de la UART exacta, sin esas lineas. */
+static int count_str(const char *hay, const char *needle)
+{
+    int n = 0;
+    for (const char *p = hay; (p = strstr(p, needle)) != NULL; p++) n++;
+    return n;
+}
+static int debug_scenarios(void)
+{
+    const char *g;
+
+    /* LCD ausente: FAILED sale una sola vez aunque se reintente cada segundo */
+    hw_reset(0);
+    App_Init();
+    run(6000);
+    g = take();
+    printf("LCD ausente, 6 s: FAILED x%d, READY x%d, informes de sensores x%d\n",
+           count_str(g, "# LCD FAILED"), count_str(g, "# LCD READY"), count_str(g, "# HC us="));
+    CHECK(count_str(g, "# LCD FAILED") == 1);
+    CHECK(count_str(g, "# LCD READY") == 0);
+    CHECK(count_str(g, "# HC us=") >= 5 && count_str(g, "# HC us=") <= 7);
+    CHECK(strstr(g, "# HC us=0 ntc=2048\r\n") != NULL);
+
+    /* aparece el modulo: READY una sola vez */
+    devAddr = 0x27;
+    run(4000);
+    g = take();
+    printf("modulo conectado: READY x%d, FAILED x%d\n", count_str(g, "# LCD READY 0x27"), count_str(g, "# LCD FAILED"));
+    CHECK(count_str(g, "# LCD READY 0x27") == 1);
+    CHECK(count_str(g, "# LCD FAILED") == 0);
+
+    /* se desconecta otra vez: un solo FAILED mas. El LCD solo escribe cuando algo cambia en
+     * pantalla, asi que se cambia el angulo para que haya una escritura que falle. */
+    devAddr = 0;
+    uart("GOTO 100\r\n");
+    run(6000);
+    g = take();
+    printf("modulo desconectado: FAILED x%d\n", count_str(g, "# LCD FAILED"));
+    CHECK(count_str(g, "# LCD FAILED") == 1);
+    CHECK(count_str(g, "# LCD READY") == 0);
+
+    /* informe del eco y del NTC */
+    fk_hr = HC_ECHO; fk_us = 1166; fk_raw = 1900;
+    run(1100);
+    g = take();
+    CHECK(strstr(g, "# HC us=1166 ntc=1900\r\n") != NULL);
+
+    /* el aviso de falla del NTC sale aunque sea depuracion: ver ALERTAS en la prueba normal */
+    fk_evt = NTC_EVT_FAULT; run(5);
+    g = take();
+    CHECK(strstr(g, "# WARN NTC sin lectura valida: se usa 20.0 C\r\n") != NULL);
+
+    printf(fails ? "RESULTADO app (depuracion): %d fallas\n" : "RESULTADO app (depuracion): todo bien (%d fallas)\n", fails);
+    return fails != 0;
+}
+#endif
+
 int main(void)
 {
+#if APP_DEBUG
+    return debug_scenarios();
+#endif
     hw_reset(0x27);
     App_Init();
 
@@ -127,6 +208,51 @@ int main(void)
     uart("RESET\r\n");    CHECK(!strcmp(take(), "OK\r\n"));                 /* RESET fuera de FALLA no hace dano */
     uart("MEAS\nTEMP\n"); CHECK(strstr(take(), "T,20.0,343.4\r\nOK\r\n") != NULL);     /* LF solo tambien sirve */
     uart("12345678901234567890123456789012345\r\n"); CHECK(!strcmp(take(), "ERR 1\r\n"));  /* linea muy larga */
+
+
+    /* ---- Sensores: distancia compensada por temperatura y aviso del NTC ---- */
+    take();
+    fk_hr = HC_ECHO; fk_us = 1166; fk_temp = 200;
+    run(150);
+    CHECK(disp_is("MAN ANG:045.0", "D: 20.0cm T:20.0"));                 /* 1166 us a 20 C = 20,0 cm */
+    uart("MEAS\r\n");   { const char *g = take(); CHECK(strstr(g, ",45.0,20.0,20.0\r\nOK\r\n") != NULL); printf("MEAS -> %s", g); }
+
+    fk_hr = HC_ECHO; fk_us = 1166; fk_temp = 300;                         /* mas calor: el sonido va mas rapido */
+    run(150);
+    CHECK(disp_is("MAN ANG:045.0", "D: 20.4cm T:30.0"));
+    printf("1166 us: 20 C -> 20,0 cm; 30 C -> 20,4 cm\n");
+
+    fk_hr = HC_ECHO; fk_us = 23000; fk_temp = 200;
+    run(150);
+    CHECK(disp_is("MAN ANG:045.0", "D:394.9cm T:20.0"));
+
+    fk_hr = HC_ECHO; fk_us = 150; fk_temp = 200;
+    run(150);
+    CHECK(disp_is("MAN ANG:045.0", "D:  2.6cm T:20.0"));                  /* rellena con espacios a 5 caracteres */
+
+    fk_hr = HC_NOECHO;
+    run(150);
+    CHECK(disp_is("MAN ANG:045.0", "D:---.-cm T:20.0"));
+    uart("MEAS\r\n");   CHECK(strstr(take(), ",45.0,---,20.0\r\nOK\r\n") != NULL);
+
+    fk_hr = HC_ECHO; fk_us = 1166; fk_temp = 200;                         /* el eco vuelve */
+    run(150);
+    CHECK(disp_is("MAN ANG:045.0", "D: 20.0cm T:20.0"));
+
+    take();
+    fk_evt = NTC_EVT_FAULT; fk_temp = 200;                                /* el NTC falla: aviso una sola vez */
+    run(20);
+    { const char *g = take(); CHECK(!strcmp(g, "# WARN NTC sin lectura valida: se usa 20.0 C\r\n")); printf("aviso: %s", g); }
+    run(200);
+    CHECK(!strcmp(take(), ""));
+    uart("TEMP\r\n");   CHECK(!strcmp(take(), "T,20.0,343.4\r\nOK\r\n"));
+
+    fk_evt = NTC_EVT_RECOVERED; fk_temp = 235;
+    run(20);
+    CHECK(!strcmp(take(), "# INFO NTC recuperado\r\n"));
+    uart("TEMP\r\n");   CHECK(!strcmp(take(), "T,23.5,345.5\r\nOK\r\n"));
+    run(150);
+    CHECK(disp_is("MAN ANG:045.0", "D: 20.0cm T:23.5"));                  /* la distancia ya medida no se recalcula */
 
     printf("violaciones del LCD simulado: %d  arranques dobles: %d\n", viol, doubleStart);
     CHECK(viol == 0); CHECK(doubleStart == 0);
