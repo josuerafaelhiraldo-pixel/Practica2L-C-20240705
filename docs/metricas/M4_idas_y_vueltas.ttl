@@ -1,0 +1,19 @@
+; M4 - 10 idas y vueltas 0-180 grados, con aviso para medir la desviacion
+sendln 'GOTO 0'
+mpause 3500
+messagebox 'Marque en el papel la punta del puntero (referencia P0) y pulse Aceptar' 'M4 referencia'
+i = 1
+while i <= 10
+  sendln 'GOTO 180'
+  mpause 3500
+  sendln 'GOTO 0'
+  mpause 3500
+  msg = 'Viaje '
+  int2str s i
+  strconcat msg s
+  strconcat msg ' de 10 listo. Mida la desviacion de la punta respecto a P0 (mm) y anotela'
+  messagebox msg 'M4'
+  i = i + 1
+endwhile
+messagebox 'M4 terminado' 'M4'
+end
