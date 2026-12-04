@@ -1,0 +1,9 @@
+dia4_pa5_nota
+
+PA-5 (parcial): barrido con 3 objetos, SWEEP ms=73536..78066 (4,5 s).
+Objeto 1: detectado de 0 a 30 grados, 16,7-19,0 cm, centro aprox. 15 grados.
+Objeto 2: detectado de 50 a 90 grados, 25,8-26,7 cm, centro aprox. 70 grados.
+Objeto 3 (caja): no se detecta porque queda pegada a la pared, a una distancia
+casi igual (33-39 cm). El sensor mide distancia, no objetos, asi que sin diferencia
+de distancia no hay contraste. Es una limitacion del entorno de prueba, no del sistema.
+Entre los objetos 1 y 2 se observan huecos de 250-295 cm (fondo abierto).
