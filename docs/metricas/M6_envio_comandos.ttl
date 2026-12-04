@@ -1,0 +1,157 @@
+; M6 - 50 comandos (35 validos, 15 invalidos). Registro crudo en M6_log_uart.txt
+logopen 'C:\Users\Yoka\git\Practica2L-C-20240705\docs\metricas\M6_log_uart.txt' 0 0
+mpause 800
+logwrite '> MODE MAN | OK'#13#10
+sendln 'MODE MAN'
+mpause 450
+logwrite '> STATUS | OK'#13#10
+sendln 'STATUS'
+mpause 450
+logwrite '> HOLA | ERR 1'#13#10
+sendln 'HOLA'
+mpause 450
+logwrite '> TEMP | OK'#13#10
+sendln 'TEMP'
+mpause 450
+logwrite '> MEAS | OK'#13#10
+sendln 'MEAS'
+mpause 450
+logwrite '> GOTO 181 | ERR 2'#13#10
+sendln 'GOTO 181'
+mpause 450
+logwrite '> GOTO 0 | OK'#13#10
+sendln 'GOTO 0'
+mpause 450
+logwrite '> GOTO 90.55 | ERR 2'#13#10
+sendln 'GOTO 90.55'
+mpause 450
+logwrite '> GOTO 45 | OK'#13#10
+sendln 'GOTO 45'
+mpause 450
+logwrite '> status | ERR 1'#13#10
+sendln 'status'
+mpause 450
+logwrite '> GOTO 90 | OK'#13#10
+sendln 'GOTO 90'
+mpause 450
+logwrite '> GOTO 135 | OK'#13#10
+sendln 'GOTO 135'
+mpause 450
+logwrite '> GOTO 200 | ERR 2'#13#10
+sendln 'GOTO 200'
+mpause 450
+logwrite '> GOTO 180 | OK'#13#10
+sendln 'GOTO 180'
+mpause 450
+logwrite '> GOTO 22.5 | OK'#13#10
+sendln 'GOTO 22.5'
+mpause 450
+logwrite '> ABC123 | ERR 1'#13#10
+sendln 'ABC123'
+mpause 450
+logwrite '> GOTO 90.0 | OK'#13#10
+sendln 'GOTO 90.0'
+mpause 450
+logwrite '> STATUS | OK'#13#10
+sendln 'STATUS'
+mpause 450
+logwrite '> GOTO -5 | ERR 2'#13#10
+sendln 'GOTO -5'
+mpause 450
+logwrite '> MODE ALARM | OK'#13#10
+sendln 'MODE ALARM'
+mpause 450
+logwrite '> STATUS | OK'#13#10
+sendln 'STATUS'
+mpause 450
+logwrite '> PING | ERR 1'#13#10
+sendln 'PING'
+mpause 450
+logwrite '> TEMP | OK'#13#10
+sendln 'TEMP'
+mpause 450
+logwrite '> MEAS | OK'#13#10
+sendln 'MEAS'
+mpause 450
+logwrite '> GOTO abc | ERR 2'#13#10
+sendln 'GOTO abc'
+mpause 450
+logwrite '> MODE MAN | OK'#13#10
+sendln 'MODE MAN'
+mpause 450
+logwrite '> GOTO 10 | OK'#13#10
+sendln 'GOTO 10'
+mpause 450
+logwrite '> SCAN | ERR 1'#13#10
+sendln 'SCAN'
+mpause 450
+logwrite '> GOTO 170 | OK'#13#10
+sendln 'GOTO 170'
+mpause 450
+logwrite '> MEAS | OK'#13#10
+sendln 'MEAS'
+mpause 450
+logwrite '> GOTO | ERR 2'#13#10
+sendln 'GOTO'
+mpause 450
+logwrite '> TEMP | OK'#13#10
+sendln 'TEMP'
+mpause 450
+logwrite '> STATUS | OK'#13#10
+sendln 'STATUS'
+mpause 450
+logwrite '> XYZ 5 | ERR 1'#13#10
+sendln 'XYZ 5'
+mpause 450
+logwrite '> MODE SCAN | OK'#13#10
+sendln 'MODE SCAN'
+mpause 450
+logwrite '> MODE MAN | OK'#13#10
+sendln 'MODE MAN'
+mpause 450
+logwrite '> MODE XYZ | ERR 2'#13#10
+sendln 'MODE XYZ'
+mpause 450
+logwrite '> GOTO 90 | OK'#13#10
+sendln 'GOTO 90'
+mpause 450
+logwrite '> STATUS | OK'#13#10
+sendln 'STATUS'
+mpause 450
+logwrite '> GOTO90 | ERR 1'#13#10
+sendln 'GOTO90'
+mpause 450
+logwrite '> MEAS | OK'#13#10
+sendln 'MEAS'
+mpause 450
+logwrite '> MODE ALARM | OK'#13#10
+sendln 'MODE ALARM'
+mpause 450
+logwrite '> MEAS 5 | ERR 2'#13#10
+sendln 'MEAS 5'
+mpause 450
+logwrite '> MODE MAN | OK'#13#10
+sendln 'MODE MAN'
+mpause 450
+logwrite '> GOTO 0 | OK'#13#10
+sendln 'GOTO 0'
+mpause 450
+logwrite '> TEMP | OK'#13#10
+sendln 'TEMP'
+mpause 450
+logwrite '> STOP | OK'#13#10
+sendln 'STOP'
+mpause 450
+logwrite '> RESET | OK'#13#10
+sendln 'RESET'
+mpause 450
+logwrite '> STATUS | OK'#13#10
+sendln 'STATUS'
+mpause 450
+logwrite '> GOTO 90 | OK'#13#10
+sendln 'GOTO 90'
+mpause 450
+mpause 800
+logclose
+messagebox 'M6 terminado' 'M6'
+end
