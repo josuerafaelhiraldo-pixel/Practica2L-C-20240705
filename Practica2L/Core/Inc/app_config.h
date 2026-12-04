@@ -129,7 +129,7 @@
  * pulsada y los cambios de estado del LCD. Pasar a 0 antes de la entrega: asi la UART solo
  * habla el protocolo del reto. */
 #ifndef APP_DEBUG
-#define APP_DEBUG               1
+#define APP_DEBUG               0
 #endif
 
 /* ---- Comprobaciones en tiempo de compilacion ---- */
